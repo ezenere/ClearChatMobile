@@ -71,23 +71,26 @@ import {
 import { createVoiceStack } from '../src/voice/stack'
 import { floatToPcm16, frameRms } from '../src/vendor/renderer/audio/pcm'
 import { voicedMsOf, wavOf } from './fakes/fakeVoice'
+import { syntheticSpeech, whiteNoise } from './fakes/syntheticSpeech'
 import { makeHarness, until, type Harness } from './hostHarness'
 
 const RATE = 16_000
 
-/** "Fala" sintética: trechos de voz (ruído tonal ~0,15 RMS) e silêncio (ruído baixíssimo). */
+/**
+ * "Fala" sintética: trechos de voz (fala vozeada com formantes, ~−20 dBFS — o modelo de voz a
+ * reconhece; um seno com ruído ele não aceita) e silêncio (ruído baixíssimo).
+ */
 function speech(parts: [number, boolean][]): Float32Array {
   const total = parts.reduce((n, [ms]) => n + Math.round((ms * RATE) / 1000), 0)
   const out = new Float32Array(total)
   let o = 0
   let seed = 7
+  let k = 0
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1
   for (const [ms, voiced] of parts) {
     const n = Math.round((ms * RATE) / 1000)
-    for (let i = 0; i < n; i++, o++)
-      out[o] = voiced
-        ? 0.15 * Math.sin((2 * Math.PI * 180 * i) / RATE) + 0.08 * rnd()
-        : 0.0005 * rnd()
+    const v = voiced ? syntheticSpeech(ms, { db: -20, seed: 3 + k++, gapMs: [10, 25] }) : null
+    for (let i = 0; i < n; i++, o++) out[o] = v ? (v[i] ?? 0) : 0.0005 * rnd()
   }
   return out
 }
@@ -1436,6 +1439,82 @@ describe('ditado e chamada de voz no host do celular', () => {
     call.stop()
     await until(() => !call.getView().call.active, 4000)
     expect(call.follow.get()).toEqual({ sessionId: null, heard: [], current: null })
+  }, 60_000)
+
+  /** Pilha de voz com o microfone roteirizado (sem reprodução real) — os testes do modelo de voz. */
+  const scriptedCall = () => {
+    const mic = new ScriptedMic()
+    const voice = createVoiceStack({
+      stack: h.stack,
+      store: h.store,
+      mic: () => mic,
+      playback: trackedPlayback(4),
+      clips: memoryClipStore(),
+      requestMic: async () => true,
+      bargeIn: () => true
+    })
+    return { mic, call: voice.call }
+  }
+  const userMsgs = (sid: string) => h.stack.repo.path(sid).filter((m) => m.message.role === 'user')
+
+  it('fala e depois chiado alto CONSTANTE (acima da ativação — o ganho automático do microfone): o turno fecha e vai ao STT', async () => {
+    resetNoiseFloor()
+    const q1 = speech([[1200, true]])
+    h.llm.voice.fixtures = [{ voicedMs: voicedMsOf(wav16(q1)).voicedMs, text: 'Que horas são?' }]
+    const { mic, call } = scriptedCall()
+    const { sid } = newChat()
+    await call.start(sid)
+    // −35 dBFS: acima da ativação (−45) — antes, "fala" para sempre e o turno nunca fechava
+    const hiss = whiteNoise(512 * 8, -35, 21)
+    mic.feed(q1)
+    const t0 = Date.now()
+    while (!userMsgs(sid).length) {
+      if (Date.now() - t0 > 20_000) throw new Error('timeout: o turno não fechou com o chiado')
+      mic.feed(hiss)
+      await sleep(10)
+    }
+    expect(userMsgs(sid).length).toBe(1)
+    call.stop()
+    await until(() => !call.getView().call.active, 4000)
+  }, 60_000)
+
+  it('só chiado alto constante: nenhuma fala abre (nada vai ao STT, nenhum turno)', async () => {
+    resetNoiseFloor()
+    const { mic, call } = scriptedCall()
+    const { sid } = newChat()
+    await call.start(sid)
+    const sttCalls = () => h.llm.voice.log.filter((l) => l.path.endsWith('/audio/transcriptions'))
+    const before = sttCalls().length
+    const hiss = whiteNoise(512 * 8, -35, 22)
+    for (let i = 0; i < 30; i++) {
+      mic.feed(hiss)
+      await sleep(5)
+    }
+    expect(call.getView().timeline.map((e) => e.kind)).not.toContain('speech-start')
+    expect(sttCalls().length).toBe(before)
+    expect(userMsgs(sid).length).toBe(0)
+    call.stop()
+    await until(() => !call.getView().call.active, 4000)
+  }, 60_000)
+
+  it('mutar no meio da fala FECHA a fala: o que foi dito vira turno (antes ficava em "Ouvindo…" para sempre)', async () => {
+    resetNoiseFloor()
+    const q1 = speech([[1200, true]])
+    h.llm.voice.fixtures = [
+      { voicedMs: voicedMsOf(wav16(q1)).voicedMs, text: 'Liga a luz da sala.' }
+    ]
+    const { mic, call } = scriptedCall()
+    const { sid } = newChat()
+    await call.start(sid)
+    mic.feed(q1) // sem o silêncio do fim: a fala continua aberta
+    expect(call.getView().timeline.map((e) => e.kind)).toContain('speech-start')
+    await call.toggleMute()
+    expect(call.getView().call.muted).toBe(true)
+    await until(() => userMsgs(sid).length === 1, 15_000, 'turno da fala mutada')
+    expect(call.getView().timeline.map((e) => e.kind)).toContain('speech-end')
+    expect(mic.cb).toBeNull() // a captura parou
+    call.stop()
+    await until(() => !call.getView().call.active, 4000)
   }, 60_000)
 
   it('`interjections` legado num chat antigo: o celular regrava o chat sem ele', async () => {

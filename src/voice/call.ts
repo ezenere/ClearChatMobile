@@ -39,6 +39,7 @@ import { DUCK_FADE_MS, PlaybackDuck, VoicedSpan, type BargeInReason } from '@sha
 import { AdaptiveTurnGate, classifyUtteranceEnd, type UtteranceEnd } from '@shared/voiceTurn'
 import { audioDurationMs, type VoiceMessageMeta } from '@shared/voiceCallMarks'
 import { LevelGate } from '@shared/speechGate'
+import { VadStream } from '@shared/sileroVad'
 import { heardChars } from '@shared/heardText'
 import { captureErrorText } from '@vendor/renderer/voice/dictation'
 import { VoiceCallManager, type VoiceCallAmend } from '@vendor/desktop/voice/call'
@@ -244,7 +245,17 @@ export class VoiceCallController {
   private session: TranscribeSession | null = null
   private chain: Promise<void> = Promise.resolve()
   private speaking = false
-  private preroll: Uint8Array[] = []
+  /** O quadro anterior foi surdo (meia-duplex) — a volta da escuta recomeça o modelo de voz. */
+  private wasDeaf = false
+  /** Áudio antes da fala abrir, com a probabilidade de voz de cada pedaço (vai junto ao STT). */
+  private preroll: { bytes: Uint8Array; vad: number | null }[] = []
+  /**
+   * Modelo de voz (Silero — @shared/sileroVad): o quadro só é fala se o modelo disser voz — chiado,
+   * ventilador e teclado não abrem nem seguram a fala (o turno não fechava com o ganho do microfone
+   * subindo o ruído). Aparelho lento demais / falha ao carregar → a regra por nível.
+   */
+  private vad = new VadStream()
+  private vadNoted = false
   private voiced = new VoicedSpan()
   /** Fala do usuário durante a reprodução: ducking → descartada (curta) × barge-in (insistiu). */
   private hold = new PlaybackDuck(DEFAULT_BARGE_IN)
@@ -586,6 +597,10 @@ export class VoiceCallController {
   async toggleMute(): Promise<void> {
     if (!this.manager.state().active) return
     const next = !this.manager.state().muted
+    // mutar no meio da fala = "terminei": ela FECHA como no silêncio (o que foi dito vira turno; ruído
+    // vira transcrição vazia e a chamada volta a ouvir) — antes a fala era descartada e o main ficava
+    // em "Ouvindo…" para sempre; a fala por cima ainda não confirmada só devolve o volume
+    if (next && (this.speaking || this.hold.open)) this.closeUtterance()
     if (next) await this.stopCapture()
     this.manager.mute(next)
     if (!next) await this.startCapture()
@@ -821,6 +836,8 @@ export class VoiceCallController {
     this.speaking = false
     this.preroll = []
     this.askedSeq = -1
+    this.vad.reset()
+    this.vadNoted = false
     const gen = this.generation
     const mic = this.d.mic()
     this.mic = mic
@@ -866,19 +883,38 @@ export class VoiceCallController {
     const deaf = this.isDeaf()
     if (deaf !== this.view.deaf) this.set({ deaf })
     this.set({ level: deaf ? 0 : f.rms })
-    // surdo (meia-duplex): o quadro conta como silêncio e não ensina o piso de ruído; com as
-    // amostras, a regra completa do portão — estalo (tecla, batida) e sequência curta não são fala
+    // surdo (meia-duplex): o quadro conta como silêncio e não ensina o piso de ruído nem o modelo
+    // (o estado dele recomeça: o eco da resposta não é a fala do usuário); com as amostras, a regra
+    // completa do portão — o modelo de voz, estalo (tecla, batida) e sequência curta não são fala
+    if (deaf && !this.wasDeaf) this.vad.reset()
+    this.wasDeaf = deaf
+    const prob = deaf ? null : this.vad.push(f.pcm, MIC_SAMPLE_RATE, 0x8000)
+    if (!this.vadNoted && this.vad.unavailableReason) {
+      this.vadNoted = true
+      this.pushTimeline({
+        ts: this.now(),
+        kind: 'decision',
+        class: 'VAD',
+        played: false,
+        reason: `vad-${this.vad.unavailableReason}`,
+        latencyMs: Math.round(this.vad.avgMs)
+      })
+    }
     const voiced =
       !deaf &&
-      this.level.pushSamples(f.pcm, MIC_SAMPLE_RATE, { frameMs: f.ms || FRAME_MS, scale: 0x8000 })
+      this.level.pushSamples(f.pcm, MIC_SAMPLE_RATE, {
+        frameMs: f.ms || FRAME_MS,
+        scale: 0x8000,
+        vad: prob
+      })
     this.onVoiced(voiced ? VOICED : 0)
     if (deaf) return
     const bytes = pcmBytes(f.pcm)
     if (this.speaking) {
-      this.session?.push(bytes)
+      this.session?.push(bytes, prob)
       return
     }
-    this.preroll.push(bytes.slice())
+    this.preroll.push({ bytes: bytes.slice(), vad: prob })
     if (this.preroll.length > PREROLL_MAX) this.preroll.shift()
   }
 
@@ -1031,7 +1067,7 @@ export class VoiceCallController {
       this.setLive('', null)
       this.speaking = true
       const session = this.ensureSession()
-      for (const b of this.preroll.splice(0)) session?.push(b)
+      for (const b of this.preroll.splice(0)) session?.push(b.bytes, b.vad)
       return
     }
     if (ev === 'speculate') {

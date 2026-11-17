@@ -91,7 +91,12 @@ export class TranscribeSession {
     return Math.round(this.bytes / BYTES_PER_MS)
   }
 
-  push(pcm16: Uint8Array): void {
+  /**
+   * Áudio da fala. `vad` = a probabilidade de voz que a chamada JÁ calculou para este pedaço (um
+   * modelo só por aparelho — @shared/sileroVad): o portão do STT usa a mesma decisão; sem ela (o
+   * ditado), o portão decide pelo nível.
+   */
+  push(pcm16: Uint8Array, vad?: number | null): void {
     if (this.closed || !pcm16.length) return
     if (this.audioMs >= SESSION_MAX_MS) {
       if (!this.capped) {
@@ -109,7 +114,7 @@ export class TranscribeSession {
     const chunk = pcm16.slice()
     this.chunks.push(chunk)
     this.bytes += chunk.length
-    this.gate.push(chunk)
+    this.gate.push(chunk, vad)
     this.maybePartial()
   }
 

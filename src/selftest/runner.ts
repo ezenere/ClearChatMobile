@@ -3,6 +3,7 @@ import { ARGON2_DEFAULT, encryptBlob, decryptBlob, passwordKek, type Subkeys } f
 import { gcmBackend, setNativeGcmEnabled } from '@/platform/primitives'
 import { platformCases } from './platformChecks'
 import { vectorCases, type VectorCase } from './vectors'
+import { SileroVad, sileroWeights, VAD_BUDGET_MS, VAD_CHUNK } from '@shared/sileroVad'
 
 export interface CaseResult {
   suite: string
@@ -58,5 +59,22 @@ export async function runBenchmarks(): Promise<Bench[]> {
   } finally {
     setNativeGcmEnabled(true)
   }
+  // detecção de voz da chamada (Silero — @shared/sileroVad): acima do orçamento por bloco, o app usa
+  // a regra por nível neste aparelho
+  t0 = Date.now()
+  const vad = new SileroVad(sileroWeights())
+  out.push({ name: 'Silero VAD: decodificar os pesos (1ª chamada)', ms: Date.now() - t0 })
+  const block = new Float32Array(VAD_CHUNK)
+  for (let i = 0; i < VAD_CHUNK; i++)
+    block[i] = 0.1 * Math.sin(i * 0.37) + 0.05 * Math.sin(i * 1.91)
+  for (let i = 0; i < 5; i++) vad.process(block)
+  const N = 50
+  t0 = Date.now()
+  for (let i = 0; i < N; i++) vad.process(block)
+  const total = Date.now() - t0
+  out.push({
+    name: `Silero VAD: ${(total / N).toFixed(1)} ms por bloco de 32 ms (orçamento ${VAD_BUDGET_MS} ms${total / N > VAD_BUDGET_MS ? ' — ESTOURADO: a chamada usa a regra por nível' : ''})`,
+    ms: total
+  })
   return out
 }

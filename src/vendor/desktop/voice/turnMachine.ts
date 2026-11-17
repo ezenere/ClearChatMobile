@@ -92,6 +92,11 @@ export class VoiceTurnMachine {
     return 'listening'
   }
 
+  /** Há uma fala do usuário aberta (começou e o silêncio ainda não a encerrou). */
+  get userSpeaking(): boolean {
+    return this.#userSpeaking
+  }
+
   /** O usuário começou a falar. */
   speechBegan(): void {
     if (!this.#active) return
