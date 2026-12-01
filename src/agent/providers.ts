@@ -5,7 +5,13 @@
 // GET /v1/models). As chaves vêm dos registros `provider` sincronizados (decifrados no aparelho) e
 // nunca vão para logs.
 import { openRouterReasoning, openRouterSupportedParams } from '@shared/modelParams'
-import { isChatProvider, providerKind, type ProviderKind } from '@shared/providerKinds'
+import {
+  engineElsewhereText,
+  isChatProvider,
+  isEngineKind,
+  providerKind,
+  type ProviderKind
+} from '@shared/providerKinds'
 import type { ModelInfo, Provider } from '@shared/types'
 import { adapterFor } from '@vendor/desktop/agent/adapters'
 import { fetchAnthropicModels } from '@vendor/desktop/agent/adapters/anthropic'
@@ -81,6 +87,9 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
 }
 
 async function fetchModels(p: ModelsInput): Promise<ModelInfo[]> {
+  const k = providerKind(p)
+  // motor de assinatura (1.19.0): o CLI está no computador — daqui não há lista de modelos
+  if (isEngineKind(k)) throw new Error(engineElsewhereText(k))
   const base = p.baseUrl.replace(/\/+$/, '')
   if (!/^https?:\/\//i.test(base)) throw new Error('Base URL inválida (use http:// ou https://).')
   const adapter = adapterFor(p)
@@ -141,6 +150,7 @@ export async function testProvider(p: ModelsInput): Promise<ProviderTestResult> 
   try {
     const base = (p.baseUrl ?? '').trim().replace(/\/+$/, '')
     const kind = providerKind({ baseUrl: base, kind: p.kind })
+    if (isEngineKind(kind)) return { ok: false, error: engineElsewhereText(kind) }
     const input = { kind, baseUrl: base, apiKey: (p.apiKey ?? '').trim(), headers: p.headers ?? {} }
     if (!/^https?:\/\//i.test(base)) throw new Error('Base URL inválida (use http:// ou https://).')
     const models =

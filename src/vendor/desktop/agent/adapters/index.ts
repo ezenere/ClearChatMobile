@@ -3,7 +3,7 @@
 // Cada adaptador define o TRANSPORTE: endpoint de chat, headers e headers do /models. O body é
 // montado por buildRequest (request.ts: OpenAI-compatible ou buildAnthropicBody), o parse do
 // stream por streamChat (llm.ts, despachando por BuiltRequest.kind) e o /models por providers.ts.
-import { providerKind, type ProviderKind } from '@shared/providerKinds'
+import { ENGINE_URL, providerKind, type EngineKind, type ProviderKind } from '@shared/providerKinds'
 import type { Provider } from '@shared/types'
 import { anthropicHeaders, messagesUrl } from './anthropic'
 import { buildHeaders, chatCompletionsUrl } from './openai'
@@ -34,6 +34,14 @@ const openaiLike = (kind: ProviderKind): ProviderAdapter => ({
   getHeaders: (p) => withoutContentType(buildHeaders(p))
 })
 
+/** Motores de assinatura: nada de HTTP — o turno vai pelo CLI (engines/). */
+const engine = (kind: EngineKind): ProviderAdapter => ({
+  kind,
+  chatUrl: () => ENGINE_URL[kind],
+  headers: () => ({}),
+  getHeaders: () => ({})
+})
+
 const ADAPTERS: Record<ProviderKind, ProviderAdapter> = {
   openai: openaiLike('openai'),
   openrouter: openaiLike('openrouter'),
@@ -54,7 +62,9 @@ const ADAPTERS: Record<ProviderKind, ProviderAdapter> = {
     },
     headers: (p) => elevenLabsAuthHeaders(p),
     getHeaders: (p) => elevenLabsAuthHeaders(p)
-  }
+  },
+  'claude-code': engine('claude-code'),
+  antigravity: engine('antigravity')
 }
 
 function elevenLabsAuthHeaders(p: Pick<Provider, 'apiKey' | 'headers'>): Record<string, string> {

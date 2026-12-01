@@ -45,14 +45,18 @@ export const KIND_SHORT: Record<ProviderKind, string> = {
   openai: 'OpenAI-compatible',
   openrouter: 'OpenRouter',
   anthropic: 'Anthropic',
-  elevenlabs: 'ElevenLabs (voz)'
+  elevenlabs: 'ElevenLabs (voz)',
+  'claude-code': 'Claude Code (computador)',
+  antigravity: 'Antigravity (computador)'
 }
 
 export const KIND_DESCRIPTION: Record<ProviderKind, string> = {
   openai: 'Qualquer API compatível com /chat/completions da OpenAI',
   openrouter: 'OpenAI-compatible + extras (custo, raciocínio, cache, PDF em qualquer modelo)',
   anthropic: 'POST /messages nativo: PDF, prompt caching, x-api-key',
-  elevenlabs: 'Só voz (fala) — não aparece nos modelos de chat'
+  elevenlabs: 'Só voz (fala) — não aparece nos modelos de chat',
+  'claude-code': 'Assinatura Claude pelo Claude Code do computador — roda só lá',
+  antigravity: 'Conta Google pelo Antigravity CLI do computador — roda só lá'
 }
 
 export function providerDraft(p?: Provider | null): ProviderDraft {

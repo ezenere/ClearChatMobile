@@ -5,7 +5,12 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { isChatProviderKind, PROVIDER_KINDS, type ProviderKind } from '@shared/providerKinds'
+import {
+  isChatProviderKind,
+  isEngineKind,
+  PROVIDER_KINDS,
+  type ProviderKind
+} from '@shared/providerKinds'
 import { describeError } from '@/account/errors'
 import { testProvider, type ProviderTestResult } from '@/agent/providers'
 import {
@@ -37,7 +42,9 @@ const KEY_HINT: Record<ProviderKind, string> = {
   openai: 'Enviada em Authorization: Bearer <chave>.',
   openrouter: 'Enviada em Authorization: Bearer <chave>.',
   anthropic: 'Enviada em x-api-key: <chave>.',
-  elevenlabs: 'Enviada em xi-api-key: <chave>.'
+  elevenlabs: 'Enviada em xi-api-key: <chave>.',
+  'claude-code': 'Sem chave: o login é do Claude Code do computador.',
+  antigravity: 'Sem chave: o login é do Antigravity CLI do computador.'
 }
 
 export default function ProviderEditor() {
@@ -127,7 +134,7 @@ export default function ProviderEditor() {
         Tipo / API
       </FieldLabel>
       <View style={st.kinds}>
-        {PROVIDER_KINDS.map((k) => {
+        {PROVIDER_KINDS.filter((k) => !isEngineKind(k) || k === draft.kind).map((k) => {
           const on = draft.kind === k
           return (
             <Pressable
