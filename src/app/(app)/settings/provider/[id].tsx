@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import {
   isChatProviderKind,
-  isEngineKind,
+  isDeviceLoginKind,
   PROVIDER_KINDS,
   type ProviderKind
 } from '@shared/providerKinds'
@@ -44,7 +44,8 @@ const KEY_HINT: Record<ProviderKind, string> = {
   anthropic: 'Enviada em x-api-key: <chave>.',
   elevenlabs: 'Enviada em xi-api-key: <chave>.',
   'claude-code': 'Sem chave: o login é do Claude Code do computador.',
-  antigravity: 'Sem chave: o login é do Antigravity CLI do computador.'
+  antigravity: 'Sem chave: o login é do Antigravity CLI do computador.',
+  chatgpt: 'Sem chave: o login do ChatGPT é feito no computador (Continue with ChatGPT).'
 }
 
 export default function ProviderEditor() {
@@ -134,7 +135,7 @@ export default function ProviderEditor() {
         Tipo / API
       </FieldLabel>
       <View style={st.kinds}>
-        {PROVIDER_KINDS.filter((k) => !isEngineKind(k) || k === draft.kind).map((k) => {
+        {PROVIDER_KINDS.filter((k) => !isDeviceLoginKind(k) || k === draft.kind).map((k) => {
           const on = draft.kind === k
           return (
             <Pressable

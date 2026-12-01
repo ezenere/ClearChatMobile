@@ -8,7 +8,7 @@ import { openRouterReasoning, openRouterSupportedParams } from '@shared/modelPar
 import {
   engineElsewhereText,
   isChatProvider,
-  isEngineKind,
+  isDeviceLoginKind,
   providerKind,
   type ProviderKind
 } from '@shared/providerKinds'
@@ -89,7 +89,7 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
 async function fetchModels(p: ModelsInput): Promise<ModelInfo[]> {
   const k = providerKind(p)
   // motor de assinatura (1.19.0): o CLI está no computador — daqui não há lista de modelos
-  if (isEngineKind(k)) throw new Error(engineElsewhereText(k))
+  if (isDeviceLoginKind(k)) throw new Error(engineElsewhereText(k))
   const base = p.baseUrl.replace(/\/+$/, '')
   if (!/^https?:\/\//i.test(base)) throw new Error('Base URL inválida (use http:// ou https://).')
   const adapter = adapterFor(p)
@@ -150,7 +150,7 @@ export async function testProvider(p: ModelsInput): Promise<ProviderTestResult> 
   try {
     const base = (p.baseUrl ?? '').trim().replace(/\/+$/, '')
     const kind = providerKind({ baseUrl: base, kind: p.kind })
-    if (isEngineKind(kind)) return { ok: false, error: engineElsewhereText(kind) }
+    if (isDeviceLoginKind(kind)) return { ok: false, error: engineElsewhereText(kind) }
     const input = { kind, baseUrl: base, apiKey: (p.apiKey ?? '').trim(), headers: p.headers ?? {} }
     if (!/^https?:\/\//i.test(base)) throw new Error('Base URL inválida (use http:// ou https://).')
     const models =

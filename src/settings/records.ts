@@ -47,7 +47,8 @@ export const KIND_SHORT: Record<ProviderKind, string> = {
   anthropic: 'Anthropic',
   elevenlabs: 'ElevenLabs (voz)',
   'claude-code': 'Claude Code (computador)',
-  antigravity: 'Antigravity (computador)'
+  antigravity: 'Antigravity (computador)',
+  chatgpt: 'ChatGPT (computador)'
 }
 
 export const KIND_DESCRIPTION: Record<ProviderKind, string> = {
@@ -56,7 +57,8 @@ export const KIND_DESCRIPTION: Record<ProviderKind, string> = {
   anthropic: 'POST /messages nativo: PDF, prompt caching, x-api-key',
   elevenlabs: 'Só voz (fala) — não aparece nos modelos de chat',
   'claude-code': 'Assinatura Claude pelo Claude Code do computador — roda só lá',
-  antigravity: 'Conta Google pelo Antigravity CLI do computador — roda só lá'
+  antigravity: 'Conta Google pelo Antigravity CLI do computador — roda só lá',
+  chatgpt: 'Assinatura ChatGPT pelo login feito no computador — roda só lá, por enquanto'
 }
 
 export function providerDraft(p?: Provider | null): ProviderDraft {

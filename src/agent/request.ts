@@ -94,6 +94,11 @@ export interface BuiltRequest {
   notes?: string[]
   /** Busca de ferramentas desta request (protocolo 1.12.0 — @shared/toolSearch). */
   toolSearch?: RequestToolSearch
+  /**
+   * ChatGPT (assinatura, código do desktop): o provedor cujo login assina a chamada. O celular não
+   * tem o login (o provedor recusa antes — engineElsewhereText), então nunca chega a ser usado aqui.
+   */
+  chatgptProviderId?: string
 }
 
 /** Como as tools foram nesta request (modo, motivo, adiadas/carregadas, reenvio de blocos). */
