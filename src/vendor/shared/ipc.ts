@@ -77,6 +77,9 @@ export const IPC = {
     get: 'settings:get',
     set: 'settings:set'
   },
+  engines: {
+    quota: 'engines:quota'
+  },
   chats: {
     list: 'chats:list',
     get: 'chats:get',
@@ -1146,6 +1149,13 @@ export interface ClearApi {
     delete(id: string): Promise<void>
     listModels(providerId: string): Promise<ModelInfo[]>
     test(p: ProviderTestInput): Promise<ProviderTestResult>
+  }
+  engines: {
+    /** Cota da assinatura de um motor deste computador (sem gastar cota). null = indisponível. */
+    quota(
+      kind: import('./providerKinds').EngineKind,
+      force?: boolean
+    ): Promise<import('./types').EngineQuota | null>
   }
   settings: {
     get<T = unknown>(key: string): Promise<T | null>
