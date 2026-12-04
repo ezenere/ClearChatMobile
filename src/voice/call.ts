@@ -35,7 +35,13 @@ import {
   type VoiceTtsChoice,
   effectivePhrasePools
 } from '@shared/voice'
-import { DUCK_FADE_MS, PlaybackDuck, VoicedSpan, type BargeInReason } from '@shared/voicePolicy'
+import {
+  DUCK_FADE_MS,
+  INPUT_RESUME_GUARD_MS,
+  PlaybackDuck,
+  VoicedSpan,
+  type BargeInReason
+} from '@shared/voicePolicy'
 import { AdaptiveTurnGate, classifyUtteranceEnd, type UtteranceEnd } from '@shared/voiceTurn'
 import { audioDurationMs, type VoiceMessageMeta } from '@shared/voiceCallMarks'
 import { LevelGate } from '@shared/speechGate'
@@ -900,13 +906,17 @@ export class VoiceCallController {
         latencyMs: Math.round(this.vad.avgMs)
       })
     }
-    const voiced =
+    const heard =
       !deaf &&
       this.level.pushSamples(f.pcm, MIC_SAMPLE_RATE, {
         frameMs: f.ms || FRAME_MS,
         scale: 0x8000,
         vad: prob
       })
+    // mudo no próprio microfone (silêncio digital): logo depois que o sinal volta, com a resposta
+    // tocando, nada abre fala por cima — o eco dela pode vazar enquanto o aparelho recalibra
+    const voiced =
+      heard && !(this.queue?.current && this.level.inputResumedAgoMs < INPUT_RESUME_GUARD_MS)
     this.onVoiced(voiced ? VOICED : 0)
     if (deaf) return
     const bytes = pcmBytes(f.pcm)

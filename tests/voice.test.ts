@@ -1441,6 +1441,57 @@ describe('ditado e chamada de voz no host do celular', () => {
     expect(call.follow.get()).toEqual({ sessionId: null, heard: [], current: null })
   }, 60_000)
 
+  it('mudo no próprio microfone (silêncio digital) com a resposta tocando: ao desmutar, o eco/voz por ~1,5 s não interrompe; depois, sim', async () => {
+    resetNoiseFloor()
+    const q1 = speech([[1300, true]])
+    h.llm.voice.fixtures = [
+      {
+        voicedMs: voicedMsOf(wav16(q1)).voicedMs,
+        text: 'Conte devagar uma história comprida sobre o mar e as ondas que batem na praia sem parar nunca.'
+      }
+    ]
+    const mic = new ScriptedMic()
+    const pb = trackedPlayback(1)
+    const voice = createVoiceStack({
+      stack: h.stack,
+      store: h.store,
+      mic: () => mic,
+      playback: pb,
+      clips: memoryClipStore(),
+      requestMic: async () => true,
+      bargeIn: () => true
+    })
+    const call = voice.call
+    const { sid } = newChat()
+    await call.start(sid)
+    const silence = speech([[64, false]])
+    const t0 = Date.now()
+    mic.feed(q1)
+    while (!call.follow.get().current) {
+      if (Date.now() - t0 > 20000) throw new Error('timeout: começar a falar')
+      mic.feed(silence)
+      await sleep(4)
+    }
+    const kinds = () => call.getView().timeline.map((e) => e.kind)
+    const realtime = async (x: Float32Array) => {
+      for (let o = 0; o < x.length; o += 512 * 2) {
+        mic.feed(x.subarray(o, o + 512 * 2))
+        await sleep(64)
+      }
+    }
+    // o botão de mudo do microfone: zeros; ao desmutar, voz logo de cara (o eco da resposta)
+    await realtime(new Float32Array(512 * 20))
+    await realtime(speech([[1200, true]]))
+    expect(kinds()).not.toContain('duck')
+    expect(kinds()).not.toContain('barge-in')
+    expect(Math.min(...pb.volumes)).toBe(1)
+    // passada a carência, a voz por cima volta a valer (abaixa a resposta)
+    await realtime(speech([[1500, true]]))
+    expect(kinds()).toContain('duck')
+    call.stop()
+    await until(() => !call.getView().call.active, 4000)
+  }, 60_000)
+
   /** Pilha de voz com o microfone roteirizado (sem reprodução real) — os testes do modelo de voz. */
   const scriptedCall = () => {
     const mic = new ScriptedMic()
