@@ -26,14 +26,19 @@ export function BottomInset({ extra = 0 }: { extra?: number }) {
   return <Animated.View style={style} pointerEvents="none" />
 }
 
-/** Botão principal no pé da tela: a barra inteira é o botão (roxa, sem borda nem cantos). */
+/**
+ * Botão principal no pé da tela: a barra inteira é o botão (roxa, sem borda nem cantos). Com
+ * `secondary`, uma ação ao lado, à esquerda (escura — ex.: "Descartar alterações"); aí o principal
+ * vai sem ícone (as duas cabem lado a lado).
+ */
 export function BottomBarButton({
   title,
   onPress,
   icon,
   loading,
   disabled,
-  testID
+  testID,
+  secondary
 }: {
   title: string
   onPress?: () => void
@@ -41,9 +46,42 @@ export function BottomBarButton({
   loading?: boolean
   disabled?: boolean
   testID?: string
+  secondary?: { title: string; onPress: () => void; testID?: string }
 }) {
   const inactive = !!disabled || !!loading
   const fg = disabled && !loading ? 'rgba(255,255,255,0.55)' : colors.onAccent
+  if (secondary)
+    return (
+      <View style={st.split}>
+        <Pressable
+          testID={secondary.testID}
+          accessibilityRole="button"
+          accessibilityLabel={secondary.title}
+          disabled={!!loading}
+          onPress={secondary.onPress}
+          style={({ pressed }) => [
+            st.secondary,
+            { backgroundColor: pressed ? colors.active : colors.elevated }
+          ]}
+        >
+          <View style={[st.row, st.secondaryRow]}>
+            <Text numberOfLines={1} style={[st.secondaryText, { color: colors.fg }]}>
+              {secondary.title}
+            </Text>
+          </View>
+          <BottomInset />
+        </Pressable>
+        <View style={st.primary}>
+          <BottomBarButton
+            title={title}
+            onPress={onPress}
+            loading={loading}
+            disabled={disabled}
+            testID={testID}
+          />
+        </View>
+      </View>
+    )
   return (
     <Pressable
       testID={testID}
@@ -84,6 +122,11 @@ export const BOTTOM_BAR_HEIGHT = 56
 
 const st = StyleSheet.create({
   bar: { alignSelf: 'stretch' },
+  split: { flexDirection: 'row', alignSelf: 'stretch' },
+  secondary: { flexShrink: 0 },
+  secondaryRow: { paddingHorizontal: spacing.md },
+  secondaryText: { fontSize: 15, fontWeight: '500' },
+  primary: { flex: 1 },
   row: {
     height: BOTTOM_BAR_HEIGHT,
     flexDirection: 'row',

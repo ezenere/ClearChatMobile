@@ -23,17 +23,25 @@ import { ToggleRow } from '@/ui/Card'
 import { HelpButton } from '@/ui/Help'
 import { colors, radius } from '@/ui/theme'
 
+/** Partes do editor (as telas de configuração em árvore mostram cada uma no seu lugar). */
+export type MemoryEditorPart = 'enabled' | 'collections' | 'extraction' | 'subagents'
+const ALL_PARTS: readonly MemoryEditorPart[] = ['enabled', 'collections', 'extraction', 'subagents']
+
 export function MemoryConfigEditor({
   cfg,
   cols,
   onChange,
-  emptyText = 'Nenhuma coleção de memória. Crie coleções em Configurações → Memórias (aqui ou no computador).'
+  emptyText = 'Nenhuma coleção de memória. Crie coleções em Configurações → Memórias (aqui ou no computador).',
+  show = ALL_PARTS
 }: {
   cfg: MemoryConfig
   cols: MemoryCollection[]
   onChange: (next: MemoryConfig) => void
   emptyText?: string
+  /** O que mostrar (padrão: tudo). */
+  show?: readonly MemoryEditorPart[]
 }) {
+  const has = (p: MemoryEditorPart) => show.includes(p)
   const counts: Record<string, number> = Object.fromEntries(cols.map((c) => [c.id, c.count ?? 0]))
 
   // mesmas regras do desktop (lib/memory.ts vendorado): ligar coleção numa categoria desligada
@@ -56,19 +64,21 @@ export function MemoryConfigEditor({
 
   return (
     <View style={st.body}>
-      <ToggleRow
-        title="Memória ligada"
-        help="Desligada, nada de memória vai ao modelo (sem índice, sem tools)."
-        value={cfg.enabled}
-        onChange={(v) => onChange({ ...cfg, enabled: v })}
-        testID="memory-enabled"
-      />
-      {!cols.length ? (
+      {has('enabled') ? (
+        <ToggleRow
+          title="Memória ligada"
+          help="Desligada, nada de memória vai ao modelo (sem índice, sem tools)."
+          value={cfg.enabled}
+          onChange={(v) => onChange({ ...cfg, enabled: v })}
+          testID="memory-enabled"
+        />
+      ) : null}
+      {has('collections') && !cols.length ? (
         <Text style={st.empty} testID="memory-no-collections">
           {emptyText}
         </Text>
       ) : null}
-      {byCat.map(({ cat, list }) => {
+      {(has('collections') ? byCat : []).map(({ cat, list }) => {
         const catOn = cfg.categories.includes(cat)
         return (
           <View key={cat} style={st.group}>
@@ -128,20 +138,24 @@ export function MemoryConfigEditor({
           </View>
         )
       })}
-      <ToggleRow
-        title="Extrair memórias depois de compactar"
-        help="O modelo de extração lê o resumo e grava o que for durável."
-        value={cfg.extraction.auto}
-        onChange={(v) => onChange({ ...cfg, extraction: { ...cfg.extraction, auto: v } })}
-        testID="memory-extract-auto"
-      />
-      <ToggleRow
-        title="Subagentes consultam a memória"
-        help="Só busca e leitura; subagentes nunca gravam."
-        value={cfg.subagents}
-        onChange={(v) => onChange({ ...cfg, subagents: v })}
-        testID="memory-subagents"
-      />
+      {has('extraction') ? (
+        <ToggleRow
+          title="Extrair memórias depois de compactar"
+          help="O modelo de extração lê o resumo e grava o que for durável."
+          value={cfg.extraction.auto}
+          onChange={(v) => onChange({ ...cfg, extraction: { ...cfg.extraction, auto: v } })}
+          testID="memory-extract-auto"
+        />
+      ) : null}
+      {has('subagents') ? (
+        <ToggleRow
+          title="Subagentes consultam a memória"
+          help="Só busca e leitura; subagentes nunca gravam."
+          value={cfg.subagents}
+          onChange={(v) => onChange({ ...cfg, subagents: v })}
+          testID="memory-subagents"
+        />
+      ) : null}
     </View>
   )
 }

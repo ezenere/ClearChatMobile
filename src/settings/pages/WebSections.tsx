@@ -3,7 +3,10 @@
 // chave de API mascarada (sem chave o buscador com API fica desligado), resultados por pesquisa,
 // profundidade do Tavily e o intervalo mínimo entre pesquisas. Settings `webSearchEngines`,
 // `webSearchApiKeys` e `webSearchMinIntervalSec` (sincronizados). Tela com FLAG_SECURE (chaves).
+// A página tem a lista (ordem e liga/desliga) e o intervalo; a chave, os resultados e a profundidade
+// de cada buscador com API ficam na página dele (Pesquisa na web → <buscador>).
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import {
@@ -14,13 +17,15 @@ import {
   SEARCH_INTERVAL_MAX_S,
   SEARCH_RESULTS_MAX,
   SEARCH_RESULTS_MIN,
+  type ApiEngineId,
   type EngineConfig,
   type SearchEngineId
 } from '@shared/webSearchSettings'
 import { describeError } from '@/account/errors'
 import type { EngineState } from '@/settings/records'
 import { readAt, settings, useSettingsVersion } from '@/settings/react'
-import { NumberField, Segmented, SettingsScreen } from '@/settings/ui'
+import { NumberField, Segmented } from '@/settings/ui'
+import { treeHref } from '@/settings/tree/TreePage'
 import { Chip, HelpButton } from '@/ui/Help'
 import { Button, TextButton } from '@/ui/Button'
 import { Banner, Card } from '@/ui/Card'
@@ -35,8 +40,14 @@ const toConfig = (e: EngineState): EngineConfig => ({
   options: e.options
 })
 
-export default function WebSearchSettings() {
+export const WEB_HELP =
+  'O web_search usa o primeiro buscador habilitado da lista. Se ele falhar (sem chave, cota, captcha, rede ou resposta vazia), a mesma pesquisa passa para o próximo — os resultados nunca se misturam. Vale para todos os seus dispositivos.'
+
+export type WebPart = { kind: 'page' } | { kind: 'engine'; id: ApiEngineId }
+
+export function WebSections({ part }: { part: WebPart }) {
   useSecureScreen()
+  const router = useRouter()
   const toast = useToast()
   const version = useSettingsVersion()
   const { engines, interval } = readAt(version, () => ({
@@ -59,12 +70,73 @@ export default function WebSearchSettings() {
   const move = (from: number, to: number) => save(moveEngine(engines.map(toConfig), from, to))
   const firstEnabled = engines.find((e) => e.enabled && !e.desktopOnly)?.id
 
+  const engine = part.kind === 'engine' ? engines.find((e) => e.id === part.id) : undefined
+  if (part.kind === 'engine')
+    return (
+      <>
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {engine ? (
+          <Card>
+            <View style={{ gap: spacing.sm }} testID={`engine-page-${engine.id}`}>
+              {keyFor === engine.id ? (
+                <KeyEditor
+                  id={engine.id}
+                  hasKey={engine.hasKey}
+                  onClose={() => setKeyFor(null)}
+                  onSaved={(msg) => toast(msg)}
+                />
+              ) : engine.keyMask || engine.hasKey ? (
+                <View style={st.keyLine}>
+                  <Ionicons name="key-outline" size={14} color={colors.success} />
+                  <Text style={st.keyText} testID={`engine-key-${engine.id}`}>
+                    {engine.keyMask ?? '••••'}
+                  </Text>
+                  <TextButton
+                    title="Trocar"
+                    onPress={() => setKeyFor(engine.id)}
+                    testID={`engine-setkey-${engine.id}`}
+                  />
+                </View>
+              ) : (
+                // sem chave: o aviso é o botão
+                <Button
+                  title="Sem chave · Informar"
+                  variant="warning"
+                  size="sm"
+                  full={false}
+                  onPress={() => setKeyFor(engine.id)}
+                  testID={`engine-setkey-${engine.id}`}
+                />
+              )}
+              <NumberField
+                label="Resultados por pesquisa"
+                value={engine.options.maxResults}
+                min={SEARCH_RESULTS_MIN}
+                max={SEARCH_RESULTS_MAX}
+                onChange={(v) =>
+                  patch(engine.id, { options: { ...engine.options, maxResults: v ?? undefined } })
+                }
+                testID={`engine-results-${engine.id}`}
+              />
+              {engine.id === 'tavily' ? (
+                <Segmented
+                  options={[
+                    { value: 'basic', label: 'Básica' },
+                    { value: 'advanced', label: 'Avançada' }
+                  ]}
+                  value={engine.options.depth ?? 'advanced'}
+                  onChange={(depth) => patch(engine.id, { options: { ...engine.options, depth } })}
+                  testID="engine-depth"
+                />
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
+      </>
+    )
+
   return (
-    <SettingsScreen
-      title="Pesquisa na web"
-      testID="screen-web"
-      help="O web_search usa o primeiro buscador habilitado da lista. Se ele falhar (sem chave, cota, captcha, rede ou resposta vazia), a mesma pesquisa passa para o próximo — os resultados nunca se misturam. Vale para todos os seus dispositivos."
-    >
+    <>
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <Card padded={false}>
         {engines.map((e, i) => {
@@ -130,59 +202,33 @@ export default function WebSearchSettings() {
                 />
               </View>
               {isApiEngine(e.id) ? (
-                <View style={st.extra}>
-                  {keyFor === e.id ? (
-                    <KeyEditor
-                      id={e.id}
-                      hasKey={e.hasKey}
-                      onClose={() => setKeyFor(null)}
-                      onSaved={(msg) => toast(msg)}
-                    />
-                  ) : e.keyMask || e.hasKey ? (
-                    <View style={st.keyLine}>
-                      <Ionicons name="key-outline" size={14} color={colors.success} />
-                      <Text style={st.keyText} testID={`engine-key-${e.id}`}>
-                        {e.keyMask ?? '••••'}
-                      </Text>
-                      <TextButton
-                        title="Trocar"
-                        onPress={() => setKeyFor(e.id)}
-                        testID={`engine-setkey-${e.id}`}
-                      />
-                    </View>
-                  ) : (
-                    // sem chave: o aviso é o botão
-                    <Button
-                      title="Sem chave · Informar"
-                      variant="warning"
-                      size="sm"
-                      full={false}
-                      onPress={() => setKeyFor(e.id)}
-                      testID={`engine-setkey-${e.id}`}
-                    />
-                  )}
-                  <NumberField
-                    label="Resultados por pesquisa"
-                    value={e.options.maxResults}
-                    min={SEARCH_RESULTS_MIN}
-                    max={SEARCH_RESULTS_MAX}
-                    onChange={(v) =>
-                      patch(e.id, { options: { ...e.options, maxResults: v ?? undefined } })
-                    }
-                    testID={`engine-results-${e.id}`}
+                <Pressable
+                  onPress={() => router.push(treeHref('/settings', ['web', e.id]))}
+                  style={({ pressed }) => [st.extra, st.link, pressed && { opacity: 0.6 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ajustes de ${meta.label}`}
+                  testID={`engine-open-${e.id}`}
+                >
+                  <Ionicons
+                    name="key-outline"
+                    size={14}
+                    color={e.keyMask || e.hasKey ? colors.success : colors.warning}
                   />
-                  {e.id === 'tavily' ? (
-                    <Segmented
-                      options={[
-                        { value: 'basic', label: 'Básica' },
-                        { value: 'advanced', label: 'Avançada' }
-                      ]}
-                      value={e.options.depth ?? 'advanced'}
-                      onChange={(depth) => patch(e.id, { options: { ...e.options, depth } })}
-                      testID="engine-depth"
-                    />
-                  ) : null}
-                </View>
+                  <Text style={st.keyText} numberOfLines={1}>
+                    {[
+                      e.keyMask || e.hasKey ? (e.keyMask ?? '••••') : 'Sem chave · Informar',
+                      e.options.maxResults ? `${e.options.maxResults} resultados` : null,
+                      e.id === 'tavily'
+                        ? e.options.depth === 'basic'
+                          ? 'básica'
+                          : 'avançada'
+                        : null
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color={colors.subtle} />
+                </Pressable>
               ) : null}
             </View>
           )
@@ -206,7 +252,7 @@ export default function WebSearchSettings() {
           testID="web-interval"
         />
       </Card>
-    </SettingsScreen>
+    </>
   )
 }
 
@@ -296,6 +342,7 @@ const st = StyleSheet.create({
   titleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   name: { color: colors.fg, fontSize: 15, fontWeight: '500' },
   extra: { paddingLeft: 26, gap: 4 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
   keyLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   keyText: { flex: 1, color: colors.muted, fontSize: 13, fontFamily: 'monospace' }
 })

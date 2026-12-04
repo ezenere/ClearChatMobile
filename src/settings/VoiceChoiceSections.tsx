@@ -88,7 +88,8 @@ export function VoiceChoiceSections({
   device,
   providers,
   signature = null,
-  testID = 'voice-choice'
+  testID = 'voice-choice',
+  show = ['tts', 'stt']
 }: {
   /** A `voice` deste nível (normalizada). */
   value: VoiceCallConfig
@@ -101,6 +102,8 @@ export function VoiceChoiceSections({
   /** Assinatura de app desta persona/chat (headers de atribuição do teste/clipes da fala). */
   signature?: VoiceSignature
   testID?: string
+  /** Quais seções (padrão: as duas). */
+  show?: readonly ('tts' | 'stt')[]
 }) {
   const provider = (id: string) => providers.find((p) => p.id === id) ?? null
   const layers =
@@ -109,29 +112,33 @@ export function VoiceChoiceSections({
   const where = scope === 'chat' ? 'deste chat' : 'desta persona'
   return (
     <View style={{ gap: spacing.md }} testID={testID}>
-      <TtsChoice
-        own={value.tts ?? null}
-        inherited={scope === 'chat' ? normalizeVoiceTtsChoice(persona?.voice?.tts) : null}
-        personaName={persona?.name ?? ''}
-        device={device}
-        providers={providers}
-        r={r.tts}
-        where={where}
-        scope={scope}
-        signature={signature}
-        onChange={(tts) => onChange({ tts, stt: value.stt ?? null })}
-      />
-      <SttChoice
-        own={value.stt ?? null}
-        inherited={scope === 'chat' ? normalizeVoiceSttChoice(persona?.voice?.stt) : null}
-        personaName={persona?.name ?? ''}
-        device={device}
-        providers={providers}
-        r={r.stt}
-        where={where}
-        scope={scope}
-        onChange={(stt) => onChange({ tts: value.tts ?? null, stt })}
-      />
+      {show.includes('tts') ? (
+        <TtsChoice
+          own={value.tts ?? null}
+          inherited={scope === 'chat' ? normalizeVoiceTtsChoice(persona?.voice?.tts) : null}
+          personaName={persona?.name ?? ''}
+          device={device}
+          providers={providers}
+          r={r.tts}
+          where={where}
+          scope={scope}
+          signature={signature}
+          onChange={(tts) => onChange({ tts, stt: value.stt ?? null })}
+        />
+      ) : null}
+      {show.includes('stt') ? (
+        <SttChoice
+          own={value.stt ?? null}
+          inherited={scope === 'chat' ? normalizeVoiceSttChoice(persona?.voice?.stt) : null}
+          personaName={persona?.name ?? ''}
+          device={device}
+          providers={providers}
+          r={r.stt}
+          where={where}
+          scope={scope}
+          onChange={(stt) => onChange({ tts: value.tts ?? null, stt })}
+        />
+      ) : null}
     </View>
   )
 }

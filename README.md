@@ -435,6 +435,36 @@ respostas às chamadas laterais (resumo, título, extração).
 - Telas: Novos chats, Personas (+ editor), Aprovações, Memórias (coleção, memória), Pesquisa na web,
   Provedores (+ editor com "Testar conexão" — `testProvider` em `src/agent/providers.ts`), Dispositivos,
   Conta e Trocar senha.
+- **Em árvore, com busca** (2026-12-04 — "cada seção recolhível do desktop vira uma subpágina"): as
+  telas longas viraram árvores de páginas curtas — com filhos, a lista de linhas (título + resumo do
+  que está valendo, ›); sem filhos, o conteúdo; interruptor simples fica direto na lista do pai
+  (`inline`). Só a organização mudou: os campos e o que cada um faz são os de antes.
+  - `src/settings/tree/`: `core.ts` (puro: achar o nó de um caminho, achatar, a busca — termos em
+    qualquer ordem, sem acento, no título, nas palavras-chave e no caminho; `routePath`,
+    `approvalGroupId`) e `TreePage.tsx` (a página de um nó; na raiz, `top` + a busca "Procurar…", e o
+    resultado de um controle `inline` leva à página dele).
+  - Configurações (`src/settings/global/tree.tsx` + `settings/index.tsx` e o pega-tudo
+    `settings/[...path].tsx`; as rotas estáticas — personas, memory, providers… — ganham dele):
+    Novos chats → Persona padrão / Modelo padrão / System prompt / Título automático; Voz → Ditado /
+    Transcrição / Fala / Chamada de voz (→ Modelo, Preâmbulos, Frases de espera, Frases de ferramenta,
+    Falar por cima, Tags, Fim do turno) / Neste aparelho; Aprovações → Terminal e web / Arquivos e
+    agentes / Memória / Agendamentos / Neste celular / Smart-Approve / Listas (→ Comandos, Processos,
+    Páginas); Pesquisa na web → uma página por buscador com API. As páginas antigas viraram
+    `src/settings/pages/*Sections.tsx` com `part` (cada nó mostra a sua parte; os hooks e o salvar são
+    os mesmos).
+  - Configurações do chat e editor de persona (`src/settings/config/`): `tree.ts` é a estrutura única
+    (as abas do painel do desktop — Modelo · Chat · Tools · Memória · Voz — e as seções delas: Tools →
+    Ferramentas → Também no celular / Memória e skills / Só no computador, Tools → Aprovações →
+    Terminal e web…) e `chat.tsx`/`persona.tsx` dão o conteúdo de cada página (página sem conteúdo num
+    dos dois não aparece: Persona, Request, Aprovações, Skills, Smart-Approve, Subagentes e Limites só
+    no chat — só leitura, como antes, cada campo na seção dele; Voz só na persona). Rotas
+    `chat-config/[id]/(index|[...path])` (`?live=1` segue nas subpáginas) e
+    `settings/persona/[id]/(_layout|index|[...path])` — o rascunho da persona fica no layout
+    (`PersonaDraftProvider`): andar entre as páginas não perde nada, e "Descartar alterações" /
+    "Salvar persona" (só com algo a salvar; salvar não sai de onde você está) aparece em todas.
+    `MemoryConfigEditor`, `VoiceConfigEditor` e `VoiceChoiceSections` ganharam `show` (padrão: tudo —
+    a folha Memória e a chamada continuam iguais).
+  - Testes: `tests/settingsTree.test.ts`.
 - Conta (`AccountService`): `devices()`, `renameDevice(name, id?)`, `revokeDevice(id)` (o atual =
   sair), `changePasswordWithCurrent` (confere a senha atual no aparelho antes do `PUT /keys/password`),
   `setRemember` (lembrar/biometria com o cofre aberto).
@@ -977,13 +1007,14 @@ rótulos); aqui só a leitura do cache e a fiação:
   nova com edição pendente (`rebaseChatOnPull` — antes o cache ficava com a do servidor e a edição só
   voltava no push). Linhas antigas sem base caem no merge pelo `patch`.
 - **Telas**: "Configurações do chat…" no menu do chat (e do visualizador ao vivo, que manda cada
-  mudança por `chat.update`): seletor de persona ("Nenhuma" explicada e confirmada na tela), linha de
-  quem os campos sem marca seguem, quantos são deste chat + "Voltar a herdar tudo", e cada campo próprio
-  com "↺ neste chat" (tocar mostra o valor que voltaria e de onde vem — persona “X” ou "Novos chats" —
-  com "Voltar a herdar"); ★ no valor herdado do raciocínio e da assinatura (escolher a ★ volta a
-  herdar); modelo, parâmetros, system prompt, tools, memória, contexto, assinatura, ambiente e "Outros
-  campos" (os sem editor no celular, com o valor efetivo e a origem). Marcas também nas folhas Memória
-  e Compactar. Personas: "N chats seguem" e o aviso de que apagar congela; "Novos chats": a nota da
+  mudança por `chat.update`), em árvore (ver Configurações): em Chat → Persona, o seletor ("Nenhuma"
+  explicada e confirmada na tela), quem os campos sem marca seguem, quantos são deste chat + "Voltar a
+  herdar tudo"; cada campo próprio com "↺ neste chat" (tocar mostra o valor que voltaria e de onde vem
+  — persona “X” ou "Novos chats" — com "Voltar a herdar") e a linha de cada página com "↺ N campos
+  deste chat"; ★ no valor herdado do raciocínio e da assinatura (escolher a ★ volta a herdar). Os
+  campos sem editor no celular aparecem só para leitura (valor efetivo e origem) na seção deles —
+  Modelo → Request, Tools → Aprovações/Skills/Smart-Approve/Subagentes/Envio das tools/Limites.
+  Marcas também nas folhas Memória e Compactar. Personas: "N chats seguem" e o aviso de que apagar congela; "Novos chats": a nota da
   cadeia Novos chats → persona → chat.
 
 Testes: `tests/chatInherit.test.ts` (servidor falso) e `tests/integration/chatInherit.test.ts`
@@ -1289,7 +1320,9 @@ src/agent/             agente no celular: request, runner, tools portáveis (ven
 src/host/              chats executados no celular: outbox, janelas, troca de host, recusas, novo chat,
                        divergência com versão local, send_to_chat entre dispositivos
 src/memory/            memória: índice local (SQLite em memória) + outbox LWW + MemoryService
-src/settings/          Configurações: registros/serviço (outbox LWW) + componentes das telas
+src/settings/          Configurações: registros/serviço (outbox LWW) + componentes das telas; tree/ (páginas
+                       em árvore + busca), global/ (a árvore de Configurações), config/ (chat e persona),
+                       pages/ (as seções das telas antigas, por parte)
 src/location/          localização: tags OSM, Overpass, Nominatim/Photon, links de mapa, preferências, aparelho
 src/voice/             voz: STT/TTS pela API, sessão, microfone (expo-audio/teste), fila de
                        reprodução, chamada (VoiceCallManager vendorado + sensor), ditado

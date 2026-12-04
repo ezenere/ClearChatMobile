@@ -57,6 +57,33 @@ export interface VoicePersonaLayer {
   voice: VoiceCallConfig | null
 }
 
+/** Partes do editor (as telas de configuração em árvore mostram cada uma no seu lugar). */
+export type VoiceEditorPart =
+  | 'intro'
+  | 'tts'
+  | 'stt'
+  | 'enabled'
+  | 'model'
+  | 'prompt'
+  | 'tags'
+  | 'end-call'
+  | 'fillers'
+  | 'tool-phrases'
+  | 'tools'
+const ALL_PARTS: readonly VoiceEditorPart[] = [
+  'intro',
+  'tts',
+  'stt',
+  'enabled',
+  'model',
+  'prompt',
+  'tags',
+  'end-call',
+  'fillers',
+  'tool-phrases',
+  'tools'
+]
+
 export function VoiceConfigEditor({
   value,
   onChange,
@@ -70,7 +97,8 @@ export function VoiceConfigEditor({
   tagsSupport = { supported: false, model: null },
   device = null,
   signature = null,
-  testID = 'voice-config'
+  testID = 'voice-config',
+  show = ALL_PARTS
 }: {
   value: VoiceCallConfig | null | undefined
   onChange: (v: VoiceCallConfig) => void
@@ -97,7 +125,10 @@ export function VoiceConfigEditor({
   /** Assinatura de app da persona/chat (headers de atribuição do teste/clipes da voz dela). */
   signature?: VoiceSignature
   testID?: string
+  /** O que mostrar (padrão: tudo — a chamada e o editor antigo). */
+  show?: readonly VoiceEditorPart[]
 }) {
+  const has = (p: VoiceEditorPart) => show.includes(p)
   // normalizado: campos legados de registros antigos (`interjections`) nunca são regravados
   const v = normalizeVoiceCallConfig(value ?? null)
   const set = (p: Partial<VoiceCallConfig>) => onChange({ ...v, ...p })
@@ -131,14 +162,17 @@ export function VoiceConfigEditor({
 
   return (
     <View style={{ gap: spacing.md }} testID={testID}>
-      <FieldLabel
-        testID={`${testID}-intro`}
-        help={`Conversa falada com o agente (botão de telefone nos chats executados neste aparelho).\n\nA opção com ★ é a herdada (${scope === 'chat' ? 'da persona ou ' : ''}de Configurações → Voz): escolhida, segue o padrão; outra fixa o valor ${where}.`}
-      >
-        Chamada de voz
-      </FieldLabel>
-      {device ? (
+      {has('intro') ? (
+        <FieldLabel
+          testID={`${testID}-intro`}
+          help={`Conversa falada com o agente (botão de telefone nos chats executados neste aparelho).\n\nA opção com ★ é a herdada (${scope === 'chat' ? 'da persona ou ' : ''}de Configurações → Voz): escolhida, segue o padrão; outra fixa o valor ${where}.`}
+        >
+          Chamada de voz
+        </FieldLabel>
+      ) : null}
+      {device && (has('tts') || has('stt')) ? (
         <VoiceChoiceSections
+          show={(['tts', 'stt'] as const).filter(has)}
           value={v}
           onChange={({ tts, stt }) => {
             const next: VoiceCallConfig = { ...v, tts, stt }
@@ -154,246 +188,285 @@ export function VoiceConfigEditor({
           testID={`${testID}-choice`}
         />
       ) : null}
-      <FieldLabel
-        chips={
-          !resolved.enabled ? (
-            <Chip
-              label="telefone desabilitado"
-              tone="warning"
-              detail={
-                v.enabled === false
-                  ? `O telefone fica desabilitado ${scope === 'chat' ? 'neste chat' : 'nos chats desta persona (um chat pode religar)'}.`
-                  : pv?.enabled === false
-                    ? `A persona “${persona?.name ?? ''}” desliga a chamada: escolha “Ligada” para usar neste chat.`
-                    : 'Desligada em Configurações → Voz: o telefone some dos chats sem override.'
-              }
-              testID={`${testID}-disabled`}
-            />
-          ) : null
-        }
-      >{`Disponível ${where}`}</FieldLabel>
-      <InheritChoice
-        label={`Chamada de voz ${where}`}
-        options={[
-          { value: true, label: 'Ligada' },
-          { value: false, label: 'Desligada' }
-        ]}
-        value={v.enabled}
-        inherited={inheritedEnabled}
-        inheritedFrom={from(pv?.enabled != null)}
-        onChange={(enabled) => set({ enabled })}
-        testID={`${testID}-enabled`}
-      />
-
-      <FieldLabel help="Sem modelo próprio, a chamada usa o modelo do chat. Nos turnos da chamada o raciocínio fica desligado/mínimo.">
-        Modelo da chamada
-      </FieldLabel>
-      <ModelField
-        providers={providers}
-        value={v.model ? { providerId: v.model.providerId, model: v.model.model } : null}
-        onChange={(m) =>
-          set({
-            model: m
-              ? { providerId: m.providerId, model: m.model, params: v.model?.params ?? {} }
-              : null
-          })
-        }
-        placeholder="Igual ao chat"
-        noneLabel="Igual ao chat (padrão)"
-        testID={`${testID}-model`}
-      />
-
-      <FieldLabel help={PROMPT_MODE_HELP} testID={`${testID}-prompt-mode-label`}>
-        Prompt na chamada
-      </FieldLabel>
-      <InheritChoice
-        label="Prompt na chamada"
-        options={VOICE_CALL_PROMPT_MODES.map((m) => ({ value: m, label: PROMPT_MODE_LABEL[m] }))}
-        value={v.promptMode ?? null}
-        inherited={inheritedMode}
-        inheritedFrom={from(!!pv?.promptMode)}
-        onChange={(promptMode) => set({ promptMode })}
-        testID={`${testID}-prompt-mode`}
-      />
-      {mode !== 'none' ? (
+      {has('enabled') ? (
         <>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }}>Prompt do modo voz</Text>
-            {!v.voicePrompt?.trim() ? (
-              // a sugestão vai PARA O CAMPO (visível e editável) — nunca é enviada sozinha
-              <TextButton
-                title="Usar sugestão"
-                icon="sparkles-outline"
-                onPress={() => set({ voicePrompt: SUGGESTED_VOICE_PROMPT })}
-                testID={`${testID}-prompt-suggest`}
-              />
-            ) : null}
-          </View>
-          <Multiline
-            value={v.voicePrompt ?? ''}
-            onChangeText={(t) => set({ voicePrompt: t.trim() ? t : null })}
-            placeholder={
-              scope === 'chat' && pv?.voicePrompt
-                ? `Da persona: ${pv.voicePrompt}`
-                : 'Vazio (padrão) = a chamada manda exatamente o system prompt normal.'
+          <FieldLabel
+            chips={
+              !resolved.enabled ? (
+                <Chip
+                  label="telefone desabilitado"
+                  tone="warning"
+                  detail={
+                    v.enabled === false
+                      ? `O telefone fica desabilitado ${scope === 'chat' ? 'neste chat' : 'nos chats desta persona (um chat pode religar)'}.`
+                      : pv?.enabled === false
+                        ? `A persona “${persona?.name ?? ''}” desliga a chamada: escolha “Ligada” para usar neste chat.`
+                        : 'Desligada em Configurações → Voz: o telefone some dos chats sem override.'
+                  }
+                  testID={`${testID}-disabled`}
+                />
+              ) : null
             }
-            minHeight={90}
-            testID={`${testID}-prompt`}
+          >{`Disponível ${where}`}</FieldLabel>
+          <InheritChoice
+            label={`Chamada de voz ${where}`}
+            options={[
+              { value: true, label: 'Ligada' },
+              { value: false, label: 'Desligada' }
+            ]}
+            value={v.enabled}
+            inherited={inheritedEnabled}
+            inheritedFrom={from(pv?.enabled != null)}
+            onChange={(enabled) => set({ enabled })}
+            testID={`${testID}-enabled`}
           />
         </>
       ) : null}
-      <AudioTagsField
-        value={v.audioTags ?? null}
-        inherited={inheritedTags}
-        inheritedFrom={from(pv?.audioTags != null)}
-        prompt={v.audioTagsPrompt ?? null}
-        inheritedPrompt={inheritedTagsPrompt}
-        onChange={(audioTags) => set({ audioTags })}
-        onPromptChange={(audioTagsPrompt) => set({ audioTagsPrompt })}
-        support={tagsSupport}
-        testID={`${testID}-audio-tags`}
-      />
 
-      <FieldLabel help="Tool end_call (só nos turnos da chamada, sem aprovação): quando você se despede, o agente diz tchau e a chamada cai depois de a despedida tocar.">
-        O agente pode encerrar a chamada
-      </FieldLabel>
-      <InheritChoice
-        label="O agente pode encerrar a chamada"
-        options={[
-          { value: true, label: 'Sim' },
-          { value: false, label: 'Não' }
-        ]}
-        value={v.endCall ?? null}
-        inherited={inheritedEndCall}
-        inheritedFrom={from(pv?.endCall != null)}
-        onChange={(endCall) => set({ endCall })}
-        testID={`${testID}-end-call`}
-      />
-
-      <FieldLabel help="“Hum, deixa eu ver.” quando a resposta demora (a espera fica em Configurações → Voz).">
-        Preâmbulos
-      </FieldLabel>
-      <InheritChoice
-        label="Preâmbulos"
-        options={[
-          { value: true, label: 'Ligados' },
-          { value: false, label: 'Desligados' }
-        ]}
-        value={v.fillers ? v.fillers.enabled : null}
-        inherited={inheritedFillers}
-        inheritedFrom={from(!!pv?.fillers)}
-        onChange={(on) =>
-          set({ fillers: on == null ? null : { enabled: on, prompt: v.fillers?.prompt ?? null } })
-        }
-        testID={`${testID}-fillers`}
-      />
-
-      <FieldLabel help="“Vou pesquisar isso.” — uma frase curta sobre a 1ª ferramenta do turno (no máximo uma por turno), com a voz da chamada. As frases ficam em Configurações → Voz.">
-        Frases de ferramenta
-      </FieldLabel>
-      <InheritChoice
-        label="Frases de ferramenta"
-        options={[
-          { value: true, label: 'Ligadas' },
-          { value: false, label: 'Desligadas' }
-        ]}
-        value={v.toolPhrases ?? null}
-        inherited={inheritedToolPhrases}
-        inheritedFrom={from(pv?.toolPhrases != null)}
-        onChange={(toolPhrases) => set({ toolPhrases })}
-        testID={`${testID}-tool-phrases`}
-      />
-
-      <FieldLabel>Tools na chamada</FieldLabel>
-      <Card>
-        <ToggleRow
-          title="Tools próprias na chamada"
-          help="Desligado: as mesmas tools do chat. Ligado: só as marcadas abaixo valem nos turnos de voz (nenhuma = sem tools)."
-          chips={
-            tools && compactCfg ? (
-              <Chip
-                label={
-                  !compactToolsOn(compactCfg)
-                    ? 'completas'
-                    : isNativeMode(toolSearch?.mode)
-                      ? 'busca nativa'
-                      : 'compactas'
-                }
-                detail={
-                  !compactToolsOn(compactCfg)
-                    ? 'Vão completas como no chat (Tools → “Enviar tools compactadas” desligado).'
-                    : isNativeMode(toolSearch?.mode)
-                      ? `Vão como no chat (Tools → “Enviar tools compactadas”: ${toolSearch?.label}) — completas, adiadas ou carregadas; “Definição” mostra o item exato. Encerrar a chamada (end_call) vai sempre carregada.`
-                      : 'Vão compactas como no chat (Tools → “Enviar tools compactadas”); “Definição” mostra o que vai. Encerrar a chamada (end_call) vai sempre completa.'
-                }
-                testID={`${testID}-tools-send`}
-              />
-            ) : null
-          }
-          value={!!tools}
-          onChange={(on) =>
-            set({
-              tools: on
-                ? {
-                    // a lista inteira do chat (as do computador inclusive — §4.3.6)
-                    enabledTools: [...(chatTools ?? [])],
-                    maxToolOutputChars: v.tools?.maxToolOutputChars ?? null
-                  }
-                : v.tools?.maxToolOutputChars != null
-                  ? { enabledTools: null, maxToolOutputChars: v.tools.maxToolOutputChars }
+      {has('model') ? (
+        <>
+          <FieldLabel help="Sem modelo próprio, a chamada usa o modelo do chat. Nos turnos da chamada o raciocínio fica desligado/mínimo.">
+            Modelo da chamada
+          </FieldLabel>
+          <ModelField
+            providers={providers}
+            value={v.model ? { providerId: v.model.providerId, model: v.model.model } : null}
+            onChange={(m) =>
+              set({
+                model: m
+                  ? { providerId: m.providerId, model: m.model, params: v.model?.params ?? {} }
                   : null
-            })
-          }
-          testID={`${testID}-tools`}
-        />
-      </Card>
-      {tools ? (
-        <Card padded={false}>
-          {portable.map((t, i) => (
-            <View key={t} style={{ paddingHorizontal: spacing.lg, paddingVertical: 2 }}>
-              {i ? <Divider /> : null}
-              <ToggleRow
-                title={toolLabel(t)}
-                value={tools.includes(t)}
-                onChange={(on) => toggleTool(t, on)}
-                testID={`${testID}-tool-${t}`}
+              })
+            }
+            placeholder="Igual ao chat"
+            noneLabel="Igual ao chat (padrão)"
+            testID={`${testID}-model`}
+          />
+        </>
+      ) : null}
+
+      {has('prompt') ? (
+        <>
+          <FieldLabel help={PROMPT_MODE_HELP} testID={`${testID}-prompt-mode-label`}>
+            Prompt na chamada
+          </FieldLabel>
+          <InheritChoice
+            label="Prompt na chamada"
+            options={VOICE_CALL_PROMPT_MODES.map((m) => ({
+              value: m,
+              label: PROMPT_MODE_LABEL[m]
+            }))}
+            value={v.promptMode ?? null}
+            inherited={inheritedMode}
+            inheritedFrom={from(!!pv?.promptMode)}
+            onChange={(promptMode) => set({ promptMode })}
+            testID={`${testID}-prompt-mode`}
+          />
+          {mode !== 'none' ? (
+            <>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }}>
+                  Prompt do modo voz
+                </Text>
+                {!v.voicePrompt?.trim() ? (
+                  // a sugestão vai PARA O CAMPO (visível e editável) — nunca é enviada sozinha
+                  <TextButton
+                    title="Usar sugestão"
+                    icon="sparkles-outline"
+                    onPress={() => set({ voicePrompt: SUGGESTED_VOICE_PROMPT })}
+                    testID={`${testID}-prompt-suggest`}
+                  />
+                ) : null}
+              </View>
+              <Multiline
+                value={v.voicePrompt ?? ''}
+                onChangeText={(t) => set({ voicePrompt: t.trim() ? t : null })}
+                placeholder={
+                  scope === 'chat' && pv?.voicePrompt
+                    ? `Da persona: ${pv.voicePrompt}`
+                    : 'Vazio (padrão) = a chamada manda exatamente o system prompt normal.'
+                }
+                minHeight={90}
+                testID={`${testID}-prompt`}
               />
-              {compactCfg ? (
-                <ToolSendLine
-                  name={t}
-                  cfg={compactCfg}
-                  enabled={tools.includes(t)}
-                  chip={false}
-                  view={toolSearch}
-                  testID={`${testID}-tool-send-${t}`}
-                />
-              ) : null}
-            </View>
-          ))}
-        </Card>
+            </>
+          ) : null}
+        </>
       ) : null}
-      {tools ? (
-        <ComputerToolsGroup
-          tools={tools}
-          onToggle={toggleTool}
-          testID={`${testID}-tools-computer`}
-          rowTestID={(t) => `${testID}-tool-${t}`}
+      {has('tags') ? (
+        <AudioTagsField
+          value={v.audioTags ?? null}
+          inherited={inheritedTags}
+          inheritedFrom={from(pv?.audioTags != null)}
+          prompt={v.audioTagsPrompt ?? null}
+          inheritedPrompt={inheritedTagsPrompt}
+          onChange={(audioTags) => set({ audioTags })}
+          onPromptChange={(audioTagsPrompt) => set({ audioTagsPrompt })}
+          support={tagsSupport}
+          testID={`${testID}-audio-tags`}
         />
       ) : null}
-      <NumberField
-        label="Teto da saída das tools"
-        value={v.tools?.maxToolOutputChars ?? null}
-        onChange={(n) =>
-          set({
-            tools:
-              n == null && !tools ? null : { enabledTools: tools, maxToolOutputChars: n ?? null }
-          })
-        }
-        min={500}
-        max={200000}
-        suffix="car."
-        placeholder="do chat"
-      />
+
+      {has('end-call') ? (
+        <>
+          <FieldLabel help="Tool end_call (só nos turnos da chamada, sem aprovação): quando você se despede, o agente diz tchau e a chamada cai depois de a despedida tocar.">
+            O agente pode encerrar a chamada
+          </FieldLabel>
+          <InheritChoice
+            label="O agente pode encerrar a chamada"
+            options={[
+              { value: true, label: 'Sim' },
+              { value: false, label: 'Não' }
+            ]}
+            value={v.endCall ?? null}
+            inherited={inheritedEndCall}
+            inheritedFrom={from(pv?.endCall != null)}
+            onChange={(endCall) => set({ endCall })}
+            testID={`${testID}-end-call`}
+          />
+        </>
+      ) : null}
+
+      {has('fillers') ? (
+        <>
+          <FieldLabel help="“Hum, deixa eu ver.” quando a resposta demora (a espera fica em Configurações → Voz).">
+            Preâmbulos
+          </FieldLabel>
+          <InheritChoice
+            label="Preâmbulos"
+            options={[
+              { value: true, label: 'Ligados' },
+              { value: false, label: 'Desligados' }
+            ]}
+            value={v.fillers ? v.fillers.enabled : null}
+            inherited={inheritedFillers}
+            inheritedFrom={from(!!pv?.fillers)}
+            onChange={(on) =>
+              set({
+                fillers: on == null ? null : { enabled: on, prompt: v.fillers?.prompt ?? null }
+              })
+            }
+            testID={`${testID}-fillers`}
+          />
+        </>
+      ) : null}
+
+      {has('tool-phrases') ? (
+        <>
+          <FieldLabel help="“Vou pesquisar isso.” — uma frase curta sobre a 1ª ferramenta do turno (no máximo uma por turno), com a voz da chamada. As frases ficam em Configurações → Voz.">
+            Frases de ferramenta
+          </FieldLabel>
+          <InheritChoice
+            label="Frases de ferramenta"
+            options={[
+              { value: true, label: 'Ligadas' },
+              { value: false, label: 'Desligadas' }
+            ]}
+            value={v.toolPhrases ?? null}
+            inherited={inheritedToolPhrases}
+            inheritedFrom={from(pv?.toolPhrases != null)}
+            onChange={(toolPhrases) => set({ toolPhrases })}
+            testID={`${testID}-tool-phrases`}
+          />
+        </>
+      ) : null}
+
+      {has('tools') ? (
+        <>
+          <FieldLabel>Tools na chamada</FieldLabel>
+          <Card>
+            <ToggleRow
+              title="Tools próprias na chamada"
+              help="Desligado: as mesmas tools do chat. Ligado: só as marcadas abaixo valem nos turnos de voz (nenhuma = sem tools)."
+              chips={
+                tools && compactCfg ? (
+                  <Chip
+                    label={
+                      !compactToolsOn(compactCfg)
+                        ? 'completas'
+                        : isNativeMode(toolSearch?.mode)
+                          ? 'busca nativa'
+                          : 'compactas'
+                    }
+                    detail={
+                      !compactToolsOn(compactCfg)
+                        ? 'Vão completas como no chat (Tools → “Enviar tools compactadas” desligado).'
+                        : isNativeMode(toolSearch?.mode)
+                          ? `Vão como no chat (Tools → “Enviar tools compactadas”: ${toolSearch?.label}) — completas, adiadas ou carregadas; “Definição” mostra o item exato. Encerrar a chamada (end_call) vai sempre carregada.`
+                          : 'Vão compactas como no chat (Tools → “Enviar tools compactadas”); “Definição” mostra o que vai. Encerrar a chamada (end_call) vai sempre completa.'
+                    }
+                    testID={`${testID}-tools-send`}
+                  />
+                ) : null
+              }
+              value={!!tools}
+              onChange={(on) =>
+                set({
+                  tools: on
+                    ? {
+                        // a lista inteira do chat (as do computador inclusive — §4.3.6)
+                        enabledTools: [...(chatTools ?? [])],
+                        maxToolOutputChars: v.tools?.maxToolOutputChars ?? null
+                      }
+                    : v.tools?.maxToolOutputChars != null
+                      ? { enabledTools: null, maxToolOutputChars: v.tools.maxToolOutputChars }
+                      : null
+                })
+              }
+              testID={`${testID}-tools`}
+            />
+          </Card>
+          {tools ? (
+            <Card padded={false}>
+              {portable.map((t, i) => (
+                <View key={t} style={{ paddingHorizontal: spacing.lg, paddingVertical: 2 }}>
+                  {i ? <Divider /> : null}
+                  <ToggleRow
+                    title={toolLabel(t)}
+                    value={tools.includes(t)}
+                    onChange={(on) => toggleTool(t, on)}
+                    testID={`${testID}-tool-${t}`}
+                  />
+                  {compactCfg ? (
+                    <ToolSendLine
+                      name={t}
+                      cfg={compactCfg}
+                      enabled={tools.includes(t)}
+                      chip={false}
+                      view={toolSearch}
+                      testID={`${testID}-tool-send-${t}`}
+                    />
+                  ) : null}
+                </View>
+              ))}
+            </Card>
+          ) : null}
+          {tools ? (
+            <ComputerToolsGroup
+              tools={tools}
+              onToggle={toggleTool}
+              testID={`${testID}-tools-computer`}
+              rowTestID={(t) => `${testID}-tool-${t}`}
+            />
+          ) : null}
+          <NumberField
+            label="Teto da saída das tools"
+            value={v.tools?.maxToolOutputChars ?? null}
+            onChange={(n) =>
+              set({
+                tools:
+                  n == null && !tools
+                    ? null
+                    : { enabledTools: tools, maxToolOutputChars: n ?? null }
+              })
+            }
+            min={500}
+            max={200000}
+            suffix="car."
+            placeholder="do chat"
+          />
+        </>
+      ) : null}
     </View>
   )
 }
