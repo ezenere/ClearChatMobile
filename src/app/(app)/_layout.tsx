@@ -20,7 +20,7 @@ import { MergeScreen } from '@/settings/MergeScreen'
 import { Button } from '@/ui/Button'
 import { Dialog } from '@/ui/Dialog'
 import { useToast } from '@/ui/Toast'
-import { colors } from '@/ui/theme'
+import { useTheme } from '@/ui/theme'
 
 export default function AppLayout() {
   const router = useRouter()
@@ -28,6 +28,7 @@ export default function AppLayout() {
   const [offer, setOffer] = useState(false)
   const local = useSession().phase === 'local'
   const merge = useFirstLoginMerge()
+  const { colors } = useTheme()
 
   useEffect(() => {
     let alive = true
@@ -86,7 +87,7 @@ export default function AppLayout() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: colors.frame },
           animation: 'slide_from_right'
         }}
       >

@@ -4,8 +4,8 @@
 // `defaultSystemPrompt`, `autoTitle` e `toolOutputSpillChars` (sincronizados). A pasta de
 // trabalho padrão é do computador (§4.4) e não aparece aqui.
 // Cada parte é uma subpágina de Configurações → Novos chats (árvore em `@/settings/global/tree`).
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
 import {
   AUTO_TITLE_DEFAULTS,
   normalizeAutoTitleSettings,
@@ -18,8 +18,9 @@ import { ModelField } from '@/settings/ModelPicker'
 import { readAt, settings, useSettingsVersion } from '@/settings/react'
 import { FieldLabel, Multiline, NumberField } from '@/settings/ui'
 import { TextButton } from '@/ui/Button'
-import { Card, Divider, ToggleRow } from '@/ui/Card'
-import { colors, spacing } from '@/ui/theme'
+import { Card, ToggleRow } from '@/ui/Card'
+import { Group, GroupDivider } from '@/settings/config/common'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 
 export function readDefaults() {
   const def = settings.setting<{ providerId?: string | null; model?: string | null }>(
@@ -72,6 +73,8 @@ export const AUTO_TITLE_HELP =
 export type DefaultsPart = 'persona' | 'model' | 'prompt' | 'title' | 'spill'
 
 export function DefaultsSections({ part }: { part: DefaultsPart }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const version = useSettingsVersion()
   const d = readAt(version, readDefaults)
   const setAutoTitle = (p: Partial<AutoTitleSettings>) =>
@@ -101,8 +104,8 @@ export function DefaultsSections({ part }: { part: DefaultsPart }) {
             ].map((p, i) => {
               const on = p ? p.id === d.defaultPresetId : !defaultPresetValid
               return (
-                <View key={p?.id ?? 'none'}>
-                  {i ? <Divider /> : null}
+                <Fragment key={p?.id ?? 'none'}>
+                  {i ? <GroupDivider icon /> : null}
                   <Pressable
                     onPress={() => settings.setSetting('defaultPresetId', p?.id ?? null)}
                     style={({ pressed }) => [
@@ -113,7 +116,7 @@ export function DefaultsSections({ part }: { part: DefaultsPart }) {
                     accessibilityState={{ checked: on }}
                     testID={`default-preset-${p?.name ?? 'nenhuma'}`}
                   >
-                    {p ? <ChatAvatar icon={p.icon} size={30} /> : <View style={{ width: 30 }} />}
+                    {p ? <ChatAvatar icon={p.icon} size={32} /> : <View style={{ width: 32 }} />}
                     <View style={{ flex: 1 }}>
                       <Text style={st.optTitle} numberOfLines={1}>
                         {p ? p.name : 'Nenhuma (só os padrões abaixo)'}
@@ -128,7 +131,7 @@ export function DefaultsSections({ part }: { part: DefaultsPart }) {
                       {on ? <View style={st.radioDot} /> : null}
                     </View>
                   </Pressable>
-                </View>
+                </Fragment>
               )
             })}
           </Card>
@@ -189,7 +192,7 @@ export function DefaultsSections({ part }: { part: DefaultsPart }) {
             noneLabel="Nenhum (desligado)"
             testID="auto-title-model"
           />
-          <Card>
+          <Group>
             <ToggleRow
               title="Usar as memórias"
               help="Manda um índice compacto das memórias ativas do chat junto com a 1ª mensagem."
@@ -205,7 +208,7 @@ export function DefaultsSections({ part }: { part: DefaultsPart }) {
               onChange={(v) => setAutoTitle({ maxTokens: v ?? AUTO_TITLE_DEFAULTS.maxTokens })}
               testID="auto-title-tokens"
             />
-          </Card>
+          </Group>
           <FieldLabel
             right={
               d.autoTitle.prompt ? (
@@ -249,25 +252,27 @@ export function DefaultsSections({ part }: { part: DefaultsPart }) {
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // escolha da persona padrão: linhas de grupo (avatar, título 16, descrição 14 subtle, rádio)
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 11
+    paddingVertical: spacing.md,
+    minHeight: 56
   },
-  optTitle: { color: colors.fg, fontSize: 15 },
-  optSub: { color: colors.subtle, fontSize: 12.5 },
+  optTitle: { color: c.fg, fontSize: 16 },
+  optSub: { color: c.subtle, fontSize: 14 },
   radio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 2,
-    borderColor: colors.borderStrong,
+    borderColor: c.borderStrong,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  radioOn: { borderColor: colors.accent },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent }
-})
+  radioOn: { borderColor: c.accent },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent }
+}))

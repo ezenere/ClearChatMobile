@@ -1,13 +1,16 @@
 // Página de uma árvore de configurações (core.ts): com filhos, a lista de linhas (título + resumo +
 // ›, agrupadas por `group`; os `inline` aparecem como o próprio controle) e, na raiz, a busca; sem
 // filhos, o conteúdo. Cada linha abre a subpágina pela rota `${base}/${caminho}` (ou o `href`).
+// Visual (DESIGN.md §7): cada `group` é um grupo (`Card` sem borda) com o rótulo em caixa normal em
+// cima e separadores recuados entre as linhas.
 import { useRouter, type Href } from 'expo-router'
-import { useState, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Fragment, useState, type ReactNode } from 'react'
+import { Text, View } from 'react-native'
 import type { IconName } from '@/ui/Button'
 import { Banner, Card, ListItem, SectionLabel } from '@/ui/Card'
 import { SearchField } from '@/ui/SearchField'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
+import { GroupDivider, GroupRow } from '../config/common'
 import { SettingsScreen } from '../ui'
 import { findPath, flattenTree, searchTree, targetPath, type TreeNodeBase } from './core'
 
@@ -63,6 +66,7 @@ export function TreePage<C>({
   testID?: string
 }) {
   const router = useRouter()
+  const st = useStyles()
   const [query, setQuery] = useState('')
   const found = findPath(root, path)
   const visible = (n: SettingsNode<C>) => n.visible?.(ctx) ?? true
@@ -118,10 +122,9 @@ export function TreePage<C>({
                 .join(' · ')
               return (
                 <View key={m.path.join('/')}>
-                  {i ? <View style={st.divider} /> : null}
+                  {i ? <GroupDivider icon /> : null}
                   <ListItem
                     icon={m.node.icon ?? 'return-down-forward-outline'}
-                    iconColor={m.node.icon ? colors.accentStrong : colors.subtle}
                     title={m.node.title}
                     subtitle={sub || null}
                     chevron
@@ -141,28 +144,26 @@ export function TreePage<C>({
         <>
           {shown.render?.(ctx) ?? null}
           {groupsOf(children).map((g, gi) => (
-            <View key={`${g.label ?? ''}-${gi}`} style={st.group}>
+            <View
+              key={`${g.label ?? ''}-${gi}`}
+              style={[st.group, g.label ? st.groupLabeled : null]}
+            >
               {g.label ? <SectionLabel>{g.label}</SectionLabel> : null}
               <Card padded={false}>
                 {g.items.map((child, i) => {
                   const childPath = [...path, child.id]
                   const sep = i ? (
-                    <View
-                      style={[
-                        st.divider,
-                        child.icon && g.items[i - 1].icon ? st.dividerIcon : null
-                      ]}
-                    />
+                    <GroupDivider icon={!!child.icon && !!g.items[i - 1].icon} />
                   ) : null
                   if (child.inline)
                     return (
-                      <View key={child.id}>
+                      <Fragment key={child.id}>
                         {sep}
-                        <View style={st.inline}>{child.render?.(ctx)}</View>
-                      </View>
+                        <GroupRow>{child.render?.(ctx)}</GroupRow>
+                      </Fragment>
                     )
                   return (
-                    <View key={child.id}>
+                    <Fragment key={child.id}>
                       {sep}
                       <ListItem
                         icon={child.icon}
@@ -172,7 +173,7 @@ export function TreePage<C>({
                         onPress={() => open(child, childPath)}
                         testID={child.testID ?? `tree-${childPath.join('-')}`}
                       />
-                    </View>
+                    </Fragment>
                   )
                 })}
               </Card>
@@ -197,10 +198,9 @@ function groupsOf<N extends { group?: string }>(
   return out
 }
 
-const st = StyleSheet.create({
-  group: { gap: spacing.sm },
-  inline: { paddingHorizontal: spacing.lg, paddingVertical: 2 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 16 },
-  dividerIcon: { marginLeft: 60 },
-  none: { color: colors.subtle, fontSize: 14, textAlign: 'center', paddingVertical: spacing.lg }
-})
+const useStyles = makeStyles((c) => ({
+  // rótulo → grupo: 8 (o SectionLabel recua 8); entre seções: 24
+  group: { gap: spacing.lg },
+  groupLabeled: { marginTop: spacing.md },
+  none: { color: c.subtle, fontSize: 14, textAlign: 'center', paddingVertical: spacing.lg }
+}))

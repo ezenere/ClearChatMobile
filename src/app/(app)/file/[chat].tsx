@@ -11,15 +11,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import * as Sharing from 'expo-sharing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { pathBaseName, resolveMarkdownLink } from '@shared/openFile'
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View
-} from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   detectViewerKind,
@@ -34,7 +26,8 @@ import { Markdown } from '@/chat/Markdown'
 import { openFileStore } from '@/chat/openFileStore'
 import { concatBytes, fetchRange, formatBytes, RemoteFileError, splitUtf8 } from '@/remote/files'
 import { remote } from '@/remote/react'
-import { colors, font } from '@/ui/theme'
+import { IconButton } from '@/ui/Button'
+import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 /** Bytes por página de texto (o host aceita até 512 KiB por pedido). */
 const TEXT_PAGE = 128 * 1024
@@ -65,6 +58,9 @@ export default function HostFile() {
   }>()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const st = useStyles()
+  const theme = useTheme()
+  const { colors } = theme
   // link de um markdown para outro arquivo (relativo à pasta deste): abre no visualizador, numa
   // tela nova (voltar retorna a este) — = desktop; âncora e links com esquema seguem o padrão
   const onLink = useCallback(
@@ -228,17 +224,17 @@ export default function HostFile() {
   const isMd = info?.kind === 'markdown'
 
   return (
-    <View style={st.root} testID="screen-host-file">
-      <View style={[st.header, { paddingTop: insets.top + 4 }]}>
+    <View style={[st.root, { paddingTop: insets.top }]} testID="screen-host-file">
+      <View style={st.header}>
         <Pressable
           onPress={() => router.back()}
-          hitSlop={10}
-          style={st.iconBtn}
+          hitSlop={8}
+          style={({ pressed }) => [st.back, pressed && { backgroundColor: colors.hover }]}
           accessibilityLabel="Voltar"
         >
           <Ionicons name="chevron-back" size={24} color={colors.fg} />
         </Pressable>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={st.headText}>
           <Text style={st.title} numberOfLines={1}>
             {name}
           </Text>
@@ -249,115 +245,122 @@ export default function HostFile() {
           </Text>
         </View>
         {isMd ? (
-          <Pressable
+          <IconButton
+            icon={rendered ? 'code-outline' : 'reader-outline'}
+            label={rendered ? 'Ver texto puro' : 'Ver formatado'}
             onPress={() => setRendered((r) => !r)}
-            hitSlop={10}
-            style={st.iconBtn}
-            accessibilityLabel={rendered ? 'Ver texto puro' : 'Ver formatado'}
             testID="file-toggle-md"
-          >
-            <Ionicons
-              name={rendered ? 'code-outline' : 'reader-outline'}
-              size={20}
-              color={colors.muted}
-            />
-          </Pressable>
+          />
         ) : null}
       </View>
-      {error ? (
-        <View style={st.center} testID="file-error">
-          <Ionicons name="alert-circle-outline" size={30} color={colors.subtle} />
-          <Text style={st.errText}>{typeof error === 'string' ? error : error.message}</Text>
-        </View>
-      ) : !info ? (
-        <View style={st.center}>
-          <ActivityIndicator color={colors.accentStrong} />
-          <Text style={st.muted}>Lendo do {host}…</Text>
-        </View>
-      ) : info.kind === 'image' ? (
-        <View style={st.center}>
-          {imageUri ? (
-            <Image
-              source={{ uri: imageUri }}
-              style={st.image}
-              contentFit="contain"
-              cachePolicy={live.entry(chat) ? 'memory' : undefined}
-              testID="file-image"
-            />
-          ) : info.size > FULL_MAX ? (
-            <Text style={st.muted}>
-              Imagem grande demais para a prévia ({formatBytes(info.size)}).
-            </Text>
-          ) : (
-            <>
-              <ActivityIndicator color={colors.accentStrong} />
+      <View style={st.sheet}>
+        {error ? (
+          <View style={st.center} testID="file-error">
+            <View style={st.tile}>
+              <Ionicons name="alert-circle-outline" size={26} color={colors.subtle} />
+            </View>
+            <Text style={st.errText}>{typeof error === 'string' ? error : error.message}</Text>
+          </View>
+        ) : !info ? (
+          <View style={st.center}>
+            <ActivityIndicator color={colors.subtle} />
+            <Text style={st.muted}>Lendo do {host}…</Text>
+          </View>
+        ) : info.kind === 'image' ? (
+          <View style={st.center}>
+            {imageUri ? (
+              <Image
+                source={{ uri: imageUri }}
+                style={st.image}
+                contentFit="contain"
+                cachePolicy={live.entry(chat) ? 'memory' : undefined}
+                testID="file-image"
+              />
+            ) : info.size > FULL_MAX ? (
               <Text style={st.muted}>
-                Baixando… {progress != null ? `${Math.round(progress * 100)}%` : ''}
+                Imagem grande demais para a prévia ({formatBytes(info.size)}).
               </Text>
-            </>
-          )}
-        </View>
-      ) : text ? (
-        isMd && rendered ? (
-          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24 }}>
-            <Markdown text={text.text} onLink={onLink} />
-            <MoreButton remaining={remaining} loading={loadingMore} onPress={() => void more()} />
-          </ScrollView>
-        ) : (
-          <FlatList
-            data={blocks}
-            keyExtractor={(b) => b.key}
-            contentContainerStyle={{ paddingVertical: 10, paddingBottom: insets.bottom + 24 }}
-            renderItem={({ item }) => (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <Text style={st.code} selectable testID="file-text">
-                  {item.text}
+            ) : (
+              <>
+                <ActivityIndicator color={colors.subtle} />
+                <Text style={st.muted}>
+                  Baixando… {progress != null ? `${Math.round(progress * 100)}%` : ''}
                 </Text>
-              </ScrollView>
+              </>
             )}
-            ListFooterComponent={
+          </View>
+        ) : text ? (
+          isMd && rendered ? (
+            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24 }}>
+              <Markdown text={text.text} onLink={onLink} />
               <MoreButton remaining={remaining} loading={loadingMore} onPress={() => void more()} />
-            }
-          />
-        )
-      ) : (
-        <View style={st.center} testID="file-binary">
-          <Ionicons
-            name={
-              info.kind === 'pdf'
-                ? 'document-text-outline'
-                : info.kind === 'video'
-                  ? 'videocam-outline'
-                  : 'document-outline'
-            }
-            size={40}
-            color={colors.subtle}
-          />
-          <Text style={st.errText}>
-            {viewerTypeLabel(info.kind, name)} · {formatBytes(info.size)}
-          </Text>
-          <Text style={st.muted}>Sem prévia no celular.</Text>
-          {info.size <= FULL_MAX ? (
-            <Pressable
-              onPress={() => void openExternally()}
-              style={st.btn}
-              disabled={progress != null}
-              testID="file-open"
-            >
-              {progress != null ? (
-                <ActivityIndicator size={14} color="#fff" />
-              ) : (
-                <Ionicons name="download-outline" size={17} color="#fff" />
-              )}
-              <Text style={st.btnText}>
-                {progress != null ? `Baixando… ${Math.round(progress * 100)}%` : 'Baixar e abrir'}
-              </Text>
-            </Pressable>
+            </ScrollView>
           ) : (
-            <Text style={st.muted}>Grande demais para baixar pelo celular.</Text>
-          )}
-        </View>
-      )}
+            <FlatList
+              data={blocks}
+              keyExtractor={(b) => b.key}
+              extraData={theme.version}
+              contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: insets.bottom + 24 }}
+              renderItem={({ item }) => (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <Text style={st.code} selectable testID="file-text">
+                    {item.text}
+                  </Text>
+                </ScrollView>
+              )}
+              ListFooterComponent={
+                <MoreButton
+                  remaining={remaining}
+                  loading={loadingMore}
+                  onPress={() => void more()}
+                />
+              }
+            />
+          )
+        ) : (
+          <View style={st.center} testID="file-binary">
+            <View style={st.tile}>
+              <Ionicons
+                name={
+                  info.kind === 'pdf'
+                    ? 'document-text-outline'
+                    : info.kind === 'video'
+                      ? 'videocam-outline'
+                      : 'document-outline'
+                }
+                size={26}
+                color={colors.subtle}
+              />
+            </View>
+            <Text style={st.errText}>
+              {viewerTypeLabel(info.kind, name)} · {formatBytes(info.size)}
+            </Text>
+            <Text style={st.muted}>Sem prévia no celular.</Text>
+            {info.size <= FULL_MAX ? (
+              <Pressable
+                onPress={() => void openExternally()}
+                style={({ pressed }) => [
+                  st.btn,
+                  pressed && { backgroundColor: colors.accentHover, transform: [{ scale: 0.97 }] }
+                ]}
+                disabled={progress != null}
+                testID="file-open"
+              >
+                {progress != null ? (
+                  <ActivityIndicator size={14} color={colors.onAccent} />
+                ) : (
+                  <Ionicons name="download-outline" size={18} color={colors.onAccent} />
+                )}
+                <Text style={st.btnText}>
+                  {progress != null ? `Baixando… ${Math.round(progress * 100)}%` : 'Baixar e abrir'}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text style={st.muted}>Grande demais para baixar pelo celular.</Text>
+            )}
+          </View>
+        )}
+      </View>
     </View>
   )
 }
@@ -371,63 +374,101 @@ function MoreButton({
   loading: boolean
   onPress: () => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   if (remaining <= 0)
     return <Text style={[st.muted, { textAlign: 'center', padding: 16 }]}>— fim do arquivo —</Text>
   return (
-    <Pressable onPress={onPress} disabled={loading} style={st.more} testID="file-more">
-      {loading ? <ActivityIndicator size={14} color={colors.accentStrong} /> : null}
-      <Text style={st.link}>Carregar mais · faltam {formatBytes(remaining)}</Text>
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      style={({ pressed }) => [
+        st.more,
+        pressed && { backgroundColor: colors.active, transform: [{ scale: 0.97 }] }
+      ]}
+      testID="file-more"
+    >
+      {loading ? <ActivityIndicator size={14} color={colors.fg} /> : null}
+      <Text style={st.moreText}>Carregar mais · faltam {formatBytes(remaining)}</Text>
     </Pressable>
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+const useStyles = makeStyles((c) => ({
+  // moldura (barra de status + cabeçalho) e a folha (DESIGN §4)
+  root: { flex: 1, backgroundColor: c.frame },
+  sheet: {
+    flex: 1,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    overflow: 'hidden'
+  },
   header: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm
   },
-  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { color: colors.fg, fontSize: 16.5, fontWeight: '600' },
-  sub: { color: colors.subtle, fontSize: 11.5 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
-  muted: { color: colors.subtle, fontSize: 13.5 },
-  errText: { color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  back: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  headText: { flex: 1, gap: 1, paddingHorizontal: spacing.xs },
+  title: { color: c.fg, fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  sub: { color: c.subtle, fontSize: 13, lineHeight: 17 },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    padding: spacing.xl
+  },
+  tile: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  muted: { color: c.subtle, fontSize: 14 },
+  errText: { color: c.muted, fontSize: 15, textAlign: 'center', lineHeight: 21 },
   image: { width: '100%', height: '100%' },
   code: {
-    color: colors.fg,
+    color: c.fg,
     fontFamily: font.mono,
-    fontSize: 12.5,
-    lineHeight: 18,
-    paddingHorizontal: 14
+    fontSize: 13,
+    lineHeight: 20,
+    paddingHorizontal: spacing.lg
   },
+  // "Carregar mais" = botão secundário (raio 12, `hover`, sem borda)
   more: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    margin: 16,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.elevated
+    gap: spacing.sm,
+    margin: spacing.lg,
+    height: 48,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    backgroundColor: c.hover
   },
-  link: { color: colors.accentStrong, fontSize: 14, fontWeight: '500' },
+  moreText: { color: c.fg, fontSize: 15, fontWeight: '500' },
+  // "Baixar e abrir" = botão primário
   btn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingHorizontal: 18,
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: colors.accent
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: c.accent
   },
-  btnText: { color: '#fff', fontSize: 15, fontWeight: '600' }
-})
+  btnText: { color: c.onAccent, fontSize: 16, fontWeight: '500' }
+}))

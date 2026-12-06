@@ -3,7 +3,7 @@
 // depois une esses dados aos da conta (§12).
 import { Link, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Linking, StyleSheet, Text, View } from 'react-native'
+import { Linking, Text, View } from 'react-native'
 import { account } from '@/account/native'
 import { hostOf, useAction, useSession } from '@/account/react'
 import type { SyncServerInfo } from '@shared/sync'
@@ -11,11 +11,12 @@ import { Button, TextButton } from '@/ui/Button'
 import { Banner, Card, ListItem, Logo } from '@/ui/Card'
 import { Hero, Screen } from '@/ui/Screen'
 import { TextField } from '@/ui/TextField'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
 
 export default function Login() {
   const s = useSession()
   const router = useRouter()
+  const styles = useStyles()
   const [email, setEmail] = useState(s.login?.email ?? account.lastEmail)
   const [info, setInfo] = useState<SyncServerInfo | null>(account.serverInfo)
   const { busy, error, run } = useAction()
@@ -125,11 +126,7 @@ export default function Login() {
         />
       </View>
 
-      <View style={styles.orRow}>
-        <View style={styles.orLine} />
-        <Text style={styles.orText}>ou</Text>
-        <View style={styles.orLine} />
-      </View>
+      <Text style={styles.orText}>ou</Text>
       <View style={styles.local}>
         <Button
           testID="login-local"
@@ -168,18 +165,18 @@ export default function Login() {
   )
 }
 
-const styles = StyleSheet.create({
-  top: { gap: spacing.lg, marginTop: spacing.xl },
+// DESIGN.md §1.2: tela sem cabeçalho = a folha começa abaixo da barra de status (Screen)
+const useStyles = makeStyles((c) => ({
+  top: { gap: spacing.lg, marginTop: spacing.lg },
   form: { gap: spacing.lg },
-  change: { color: colors.accentStrong, fontSize: 14.5, fontWeight: '600' },
-  fixed: { color: colors.subtle, fontSize: 13 },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  orText: { color: colors.subtle, fontSize: 13 },
+  change: { color: c.accentStrong, fontSize: 15, fontWeight: '500' },
+  fixed: { color: c.subtle, fontSize: 13 },
+  // "ou" sem linhas laterais (= os marcadores do chat, DESIGN.md §6)
+  orText: { color: c.subtle, fontSize: 13, textAlign: 'center' },
   local: { gap: spacing.sm },
-  localText: { color: colors.muted, fontSize: 13.5, lineHeight: 19, textAlign: 'center' },
+  localText: { color: c.subtle, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   bottom: { flexGrow: 1, justifyContent: 'flex-end', gap: spacing.sm, paddingTop: spacing.lg },
   signup: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  muted: { color: colors.muted, fontSize: 14.5 },
-  dev: { color: colors.subtle, fontSize: 12.5, textAlign: 'center', paddingVertical: 6 }
-})
+  muted: { color: c.muted, fontSize: 15 },
+  dev: { color: c.subtle, fontSize: 13, textAlign: 'center', paddingVertical: 6 }
+}))

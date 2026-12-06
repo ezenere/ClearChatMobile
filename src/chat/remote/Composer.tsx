@@ -14,15 +14,7 @@ import { File } from 'expo-file-system'
 import * as Haptics from 'expo-haptics'
 import * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { formatSize } from '@shared/attachments'
 import {
   activeMentionQuery,
@@ -56,7 +48,7 @@ import {
 import type { IconName } from '@/ui/Button'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors, font } from '@/ui/theme'
+import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { Image } from 'expo-image'
 import {
   mentionDirPart,
@@ -123,6 +115,7 @@ const clock = (ms: number): string => {
 
 /** Ponto de status: conectado (verde), reconectando (amarelo), sem conexão (vermelho). */
 function useConnectionTone(): { color: string; label: string } {
+  const { colors } = useTheme()
   const sync = useSyncStatus()
   // sem conta não há servidor: o chat roda aqui, direto com o provedor
   const local = useSession().phase === 'local'
@@ -163,6 +156,8 @@ function QueueChip({
   onForce: () => Promise<unknown>
   onRemove: () => Promise<unknown>
 }) {
+  const c = useStyles()
+  const { colors } = useTheme()
   const [busy, setBusy] = useState<'force' | 'remove' | null>(null)
   const origin = queueOrigin(item)
   const skills = (item.skillParts ?? []).flatMap((p) =>
@@ -204,28 +199,28 @@ function QueueChip({
           onPress={() => act('force', onForce)}
           disabled={!!busy}
           hitSlop={6}
-          style={c.chipBtn}
+          style={({ pressed }) => [c.chipBtn, pressed && { backgroundColor: colors.active }]}
           accessibilityLabel="Enviar agora (interrompe o agente)"
           testID="queue-force"
         >
           {busy === 'force' ? (
             <ActivityIndicator size={12} color={colors.warning} />
           ) : (
-            <Ionicons name="flash" size={15} color={colors.warning} />
+            <Ionicons name="flash" size={16} color={colors.warning} />
           )}
         </Pressable>
         <Pressable
           onPress={() => act('remove', onRemove)}
           disabled={!!busy}
           hitSlop={6}
-          style={c.chipBtn}
+          style={({ pressed }) => [c.chipBtn, pressed && { backgroundColor: colors.active }]}
           accessibilityLabel="Remover da fila"
           testID="queue-remove"
         >
           {busy === 'remove' ? (
             <ActivityIndicator size={12} color={colors.subtle} />
           ) : (
-            <Ionicons name="close" size={15} color={colors.subtle} />
+            <Ionicons name="close" size={16} color={colors.subtle} />
           )}
         </Pressable>
       </View>
@@ -234,6 +229,8 @@ function QueueChip({
 }
 
 function AttachmentChip({ a, onRemove }: { a: Pending; onRemove: () => void }) {
+  const c = useStyles()
+  const { colors } = useTheme()
   const img = a.kind === 'image' && a.file
   const local = useAttachment(img ? a.file : null, false)
   const memoryOnly = !!useAttachmentSource().memoryOnly
@@ -245,7 +242,7 @@ function AttachmentChip({ a, onRemove }: { a: Pending; onRemove: () => void }) {
         : 'document-outline'
   return (
     <View
-      style={[c.att, a.status === 'error' && { borderColor: 'rgba(248,113,113,0.45)' }]}
+      style={[c.att, a.status === 'error' && { backgroundColor: colors.dangerSoft }]}
       testID="composer-attachment"
     >
       {img && local.uri ? (
@@ -257,7 +254,7 @@ function AttachmentChip({ a, onRemove }: { a: Pending; onRemove: () => void }) {
         />
       ) : (
         <View style={[c.attThumb, { alignItems: 'center', justifyContent: 'center' }]}>
-          <Ionicons name={icon} size={18} color={colors.muted} />
+          <Ionicons name={icon} size={18} color={colors.subtle} />
         </View>
       )}
       <View style={{ maxWidth: 120 }}>
@@ -278,7 +275,7 @@ function AttachmentChip({ a, onRemove }: { a: Pending; onRemove: () => void }) {
         </Text>
       </View>
       {a.status === 'preparing' || a.status === 'uploading' ? (
-        <ActivityIndicator size={12} color={colors.accentStrong} />
+        <ActivityIndicator size={12} color={colors.subtle} />
       ) : null}
       <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remover ${a.name}`}>
         <Ionicons name="close-circle" size={18} color={colors.subtle} />
@@ -335,6 +332,8 @@ export function RemoteComposer({
   /** `fs.list` do host (chat de outro dispositivo com os arquivos ao alcance): popup de `@`. */
   files?: HostLister | null
 }) {
+  const c = useStyles()
+  const { colors } = useTheme()
   const toast = useToast()
   const [text, setText] = useState('')
   const [atts, setAtts] = useState<Pending[]>([])
@@ -652,11 +651,12 @@ export function RemoteComposer({
   return (
     <View testID="remote-composer">
       {queue.length ? (
-        <View style={{ marginBottom: 6 }}>
+        <View style={c.queueWrap}>
           <Text style={c.queueLabel}>Na fila · enviadas no próximo passo do agente</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            style={c.queueScroll}
             contentContainerStyle={c.queue}
           >
             {queue.map((q) => (
@@ -687,7 +687,7 @@ export function RemoteComposer({
                 accessibilityHint="Mostra o texto que vai ao modelo com a mensagem"
                 testID="composer-file-chip"
               >
-                <Ionicons name="document-text-outline" size={14} color={colors.accentStrong} />
+                <Ionicons name="document-text-outline" size={16} color={colors.accentStrong} />
                 <Text style={c.fileChipText} numberOfLines={1}>
                   {chip.name}
                 </Text>
@@ -697,7 +697,7 @@ export function RemoteComposer({
                   accessibilityLabel="Não mencionar este arquivo"
                   testID="composer-file-dismiss"
                 >
-                  <Ionicons name="close" size={14} color={colors.subtle} />
+                  <Ionicons name="close" size={16} color={colors.subtle} />
                 </Pressable>
               </Pressable>
             ) : null}
@@ -708,9 +708,9 @@ export function RemoteComposer({
                 onPress={() => setPicked((x) => x.filter((y) => y !== n))}
                 testID="composer-skill"
               >
-                <Ionicons name="bulb" size={13} color={colors.warning} />
+                <Ionicons name="bulb" size={14} color={colors.warning} />
                 <Text style={c.skillChipText}>{n}</Text>
-                <Ionicons name="close" size={13} color={colors.subtle} />
+                <Ionicons name="close" size={14} color={colors.subtle} />
               </Pressable>
             ))}
             {atts.map((a) => (
@@ -729,7 +729,7 @@ export function RemoteComposer({
         {dictError ? (
           <View style={c.dictErr} testID="voice-error">
             <Text style={c.dictErrText}>{dictError.text}</Text>
-            <View style={{ flexDirection: 'row', gap: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 16 }}>
               {dictError.partial ? (
                 <Pressable
                   onPress={() => {
@@ -750,7 +750,7 @@ export function RemoteComposer({
         {mentionOpen && query ? (
           <View style={c.mentions} testID="mention-popup">
             <View style={c.mentionHead}>
-              <Ionicons name="folder-open-outline" size={12} color={colors.subtle} />
+              <Ionicons name="folder-open-outline" size={14} color={colors.subtle} />
               <Text style={c.mentionNote} numberOfLines={1}>
                 Arquivos do host: pasta por pasta{dirPart ? ` · ${dirPart}` : ''}
               </Text>
@@ -760,15 +760,11 @@ export function RemoteComposer({
                 accessibilityLabel="Fechar a lista de arquivos"
                 testID="mention-close"
               >
-                <Ionicons name="close" size={15} color={colors.subtle} />
+                <Ionicons name="close" size={16} color={colors.subtle} />
               </Pressable>
             </View>
             {!listed ? (
-              <ActivityIndicator
-                size={12}
-                color={colors.accentStrong}
-                style={{ paddingVertical: 8 }}
-              />
+              <ActivityIndicator size={12} color={colors.subtle} style={{ paddingVertical: 8 }} />
             ) : mentionItems.length ? (
               <ScrollView style={c.mentionList} keyboardShouldPersistTaps="always">
                 {mentionItems.map((it) => (
@@ -777,15 +773,15 @@ export function RemoteComposer({
                     onPress={() => pickMention(it)}
                     style={({ pressed }) => [
                       c.mentionItem,
-                      pressed && { backgroundColor: colors.hover }
+                      pressed && { backgroundColor: colors.active }
                     ]}
                     accessibilityLabel={it.dir ? `Pasta ${it.path}` : it.path}
                     testID="mention-item"
                   >
                     <Ionicons
-                      name={it.dir ? 'folder' : 'document-outline'}
-                      size={15}
-                      color={it.dir ? colors.accentStrong : colors.muted}
+                      name={it.dir ? 'folder-outline' : 'document-outline'}
+                      size={16}
+                      color={colors.subtle}
                     />
                     <Text style={c.mentionText} numberOfLines={1} ellipsizeMode="head">
                       <Text style={c.mentionParent}>{it.parent}</Text>
@@ -829,15 +825,17 @@ export function RemoteComposer({
             <Pressable
               onPress={cancelDictation}
               hitSlop={6}
-              style={c.iconBtn}
+              style={({ pressed }) => [c.iconBtn, pressed && c.iconBtnOn]}
               accessibilityLabel="Cancelar o ditado"
               testID="voice-cancel-button"
             >
-              <Ionicons name="close" size={21} color={colors.muted} />
+              {({ pressed }) => (
+                <Ionicons name="close" size={20} color={pressed ? colors.fg : colors.subtle} />
+              )}
             </Pressable>
             <View style={c.status}>
               {dict.phase === 'transcribing' || dict.phase === 'starting' ? (
-                <ActivityIndicator size={10} color={colors.accentStrong} />
+                <ActivityIndicator size={12} color={colors.subtle} />
               ) : (
                 <View style={c.recDotBox}>
                   <View
@@ -856,20 +854,35 @@ export function RemoteComposer({
             <Pressable
               onPress={() => void finishDictation(false)}
               disabled={dict.phase !== 'recording'}
-              style={[c.stop, dict.phase !== 'recording' && { opacity: 0.4 }]}
+              style={({ pressed }) => [
+                c.iconBtn,
+                dict.phase === 'recording' ? c.finish : c.iconBtnOff,
+                pressed && c.iconBtnOn
+              ]}
               accessibilityLabel="Concluir o ditado"
               testID="voice-finish-button"
             >
-              <Ionicons name="checkmark" size={18} color={colors.fg} />
+              <Ionicons
+                name="checkmark"
+                size={20}
+                color={dict.phase === 'recording' ? colors.accentStrong : colors.faint}
+              />
             </Pressable>
             <Pressable
               onPress={() => void finishDictation(true)}
               disabled={dict.phase !== 'recording'}
-              style={[c.send, dict.phase !== 'recording' && c.sendOff]}
+              style={({ pressed }) => [
+                c.send,
+                dict.phase !== 'recording' ? c.sendOff : pressed && c.sendPressed
+              ]}
               accessibilityLabel="Concluir e enviar"
               testID="voice-send-button"
             >
-              <Ionicons name={busy ? 'add' : 'arrow-up'} size={19} color="#fff" />
+              <Ionicons
+                name={busy ? 'add' : 'arrow-up'}
+                size={20}
+                color={dict.phase === 'recording' ? colors.onAction : colors.faint}
+              />
             </Pressable>
           </View>
         ) : (
@@ -878,26 +891,30 @@ export function RemoteComposer({
               onPress={() => setAttachMenu(true)}
               disabled={!!disabled}
               hitSlop={6}
-              style={c.iconBtn}
+              style={({ pressed }) => [c.iconBtn, pressed && c.iconBtnOn, !!disabled && c.dim]}
               accessibilityLabel="Anexar"
               testID="composer-attach"
             >
-              <Ionicons name="attach" size={21} color={colors.muted} />
+              {({ pressed }) => (
+                <Ionicons name="attach" size={20} color={pressed ? colors.fg : colors.subtle} />
+              )}
             </Pressable>
             {skills.length ? (
               <Pressable
                 onPress={() => setSkillMenu(true)}
                 disabled={!!disabled}
                 hitSlop={6}
-                style={c.iconBtn}
+                style={({ pressed }) => [c.iconBtn, pressed && c.iconBtnOn, !!disabled && c.dim]}
                 accessibilityLabel="Skills do host"
                 testID="composer-skills"
               >
-                <Ionicons
-                  name={picked.length ? 'bulb' : 'bulb-outline'}
-                  size={19}
-                  color={picked.length ? colors.warning : colors.muted}
-                />
+                {({ pressed }) => (
+                  <Ionicons
+                    name={picked.length ? 'bulb' : 'bulb-outline'}
+                    size={18}
+                    color={picked.length ? colors.warning : pressed ? colors.fg : colors.subtle}
+                  />
+                )}
               </Pressable>
             ) : null}
             {!disabled ? (
@@ -914,24 +931,26 @@ export function RemoteComposer({
                 }}
                 delayLongPress={300}
                 hitSlop={6}
-                style={c.iconBtn}
+                style={({ pressed }) => [c.iconBtn, pressed && c.iconBtnOn]}
                 accessibilityLabel="Ditar"
                 accessibilityHint={
                   chatVoice.mic.text ?? chatVoice.mic.note ?? 'Grava sua fala e transcreve no campo'
                 }
                 testID="composer-mic"
               >
-                <Ionicons
-                  name={chatVoice.mic.text ? 'mic-off-outline' : 'mic-outline'}
-                  size={21}
-                  color={chatVoice.mic.text ? colors.faint : colors.muted}
-                  style={chatVoice.mic.text ? { opacity: 0.6 } : undefined}
-                />
+                {({ pressed }) => (
+                  <Ionicons
+                    name={chatVoice.mic.text ? 'mic-off-outline' : 'mic-outline'}
+                    size={20}
+                    color={chatVoice.mic.text ? colors.faint : pressed ? colors.fg : colors.subtle}
+                    style={chatVoice.mic.text ? { opacity: 0.6 } : undefined}
+                  />
+                )}
               </Pressable>
             ) : null}
             <View style={c.status}>
               {busy ? (
-                <ActivityIndicator size={10} color={colors.accentStrong} />
+                <ActivityIndicator size={12} color={colors.subtle} />
               ) : (
                 <View
                   style={[c.dot, { backgroundColor: tone.color }]}
@@ -953,14 +972,14 @@ export function RemoteComposer({
                   void onStop().finally(() => setStopping(false))
                 }}
                 disabled={stopping}
-                style={c.stop}
+                style={({ pressed }) => [c.send, pressed && c.sendPressed]}
                 accessibilityLabel="Parar"
                 testID="composer-stop"
               >
                 {stopping ? (
-                  <ActivityIndicator size={12} color={colors.fg} />
+                  <ActivityIndicator size={12} color={colors.onAction} />
                 ) : (
-                  <Ionicons name="square" size={12} color={colors.fg} />
+                  <Ionicons name="square" size={12} color={colors.onAction} />
                 )}
               </Pressable>
             ) : null}
@@ -968,29 +987,33 @@ export function RemoteComposer({
               <Pressable
                 onPress={() => void submit(true)}
                 disabled={!canSend}
-                style={[c.force, !canSend && { opacity: 0.35 }]}
+                style={({ pressed }) => [
+                  c.force,
+                  pressed && { backgroundColor: colors.active },
+                  !canSend && c.dim
+                ]}
                 accessibilityLabel="Enviar agora (interrompe o agente)"
                 testID="composer-force"
               >
-                <Ionicons name="flash" size={17} color={colors.warning} />
+                <Ionicons name="flash" size={18} color={colors.warning} />
               </Pressable>
             ) : null}
             <Pressable
               onPress={() => void submit(false)}
               onLongPress={() => void submit(true)}
               disabled={!canSend}
-              style={[c.send, !canSend && c.sendOff]}
+              style={({ pressed }) => [c.send, !canSend ? c.sendOff : pressed && c.sendPressed]}
               accessibilityLabel={busy ? 'Adicionar à fila' : 'Enviar'}
               accessibilityHint="Toque longo envia agora, interrompendo o agente"
               testID="composer-send"
             >
               {sending || (uploading && sending) ? (
-                <ActivityIndicator size={14} color="#fff" />
+                <ActivityIndicator size={14} color={canSend ? colors.onAction : colors.subtle} />
               ) : (
                 <Ionicons
                   name={busy ? 'add' : 'arrow-up'}
-                  size={19}
-                  color={canSend ? '#fff' : colors.faint}
+                  size={20}
+                  color={canSend ? colors.onAction : colors.faint}
                 />
               )}
             </Pressable>
@@ -1005,7 +1028,12 @@ export function RemoteComposer({
           subtitle={chip.display}
           testID="composer-file-sheet"
         >
-          <MonoBlock label="Vai ao modelo depois da sua mensagem" text={chip.modelText} />
+          {/* na folha de baixo (`elevated`) o bloco `control` some: tom `hover` */}
+          <MonoBlock
+            label="Vai ao modelo depois da sua mensagem"
+            text={chip.modelText}
+            tone="hover"
+          />
           <SheetItem
             icon="close-circle-outline"
             label="Não mencionar este arquivo"
@@ -1062,174 +1090,178 @@ export function RemoteComposer({
   )
 }
 
-const c = StyleSheet.create({
-  queueLabel: { color: colors.subtle, fontSize: 11.5, marginLeft: 14, marginBottom: 4 },
-  queue: { gap: 8, paddingHorizontal: 10 },
+const useStyles = makeStyles((k) => ({
+  // fila: cards `surface` raio 16 sem anel acima do composer (DESIGN §6)
+  queueWrap: { marginBottom: spacing.sm, gap: 6 },
+  queueLabel: { color: k.subtle, fontSize: 13, marginLeft: 4 },
+  // a rolagem vai de ponta a ponta da folha (o pé da conversa tem 8 px de margem)
+  queueScroll: { marginHorizontal: -spacing.sm },
+  queue: { gap: spacing.sm, paddingHorizontal: spacing.sm },
   chip: {
     flexDirection: 'row',
-    gap: 8,
-    width: 250,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.elevated,
-    paddingLeft: 11,
-    paddingRight: 6,
-    paddingVertical: 8
+    gap: spacing.sm,
+    width: 260,
+    borderRadius: radius.lg,
+    backgroundColor: k.surface,
+    paddingLeft: 14,
+    paddingRight: spacing.sm,
+    paddingVertical: 10
   },
-  chipOrigin: { color: colors.accentStrong, fontSize: 10.5, fontWeight: '500' },
-  chipText: { color: colors.fg, fontSize: 13, lineHeight: 18 },
-  chipMeta: { color: colors.subtle, fontSize: 11 },
+  chipOrigin: { color: k.accentStrong, fontSize: 12, fontWeight: '500' },
+  chipText: { color: k.fg, fontSize: 14, lineHeight: 20 },
+  chipMeta: { color: k.subtle, fontSize: 12 },
   chipBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.04)'
+    backgroundColor: k.hover
   },
-  // o pé da tela inteiro é o campo (ui/BottomBar.tsx): sem caixa, sem borda — a superfície é a do
-  // rodapé da conversa, que desce até a borda da tela
+  // o card do composer: `surface` raio 22, borda 1 `borderStrong`
   box: {
-    paddingTop: 2,
-    paddingBottom: 2,
-    paddingHorizontal: 4
+    backgroundColor: k.surface,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: k.borderStrong,
+    overflow: 'hidden'
   },
-  atts: { gap: 8, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 },
+  atts: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: 10 },
   att: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: 5,
-    paddingRight: 8
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: k.hover,
+    padding: 6,
+    paddingRight: 10
   },
-  attThumb: { width: 36, height: 36, borderRadius: 7, backgroundColor: colors.active },
-  attName: { color: colors.fg, fontSize: 12.5 },
-  attMeta: { color: colors.subtle, fontSize: 11 },
+  attThumb: { width: 36, height: 36, borderRadius: radius.sm, backgroundColor: k.active },
+  attName: { color: k.fg, fontSize: 13 },
+  attMeta: { color: k.subtle, fontSize: 12 },
   skillChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(245,181,68,0.35)',
-    backgroundColor: colors.warningSoft,
-    paddingHorizontal: 10,
+    gap: 6,
+    borderRadius: radius.pill,
+    backgroundColor: k.warningSoft,
+    paddingHorizontal: spacing.md,
     height: 32
   },
-  skillChipText: { color: colors.fg, fontSize: 12.5 },
+  skillChipText: { color: k.fg, fontSize: 13, fontWeight: '500' },
   fileChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     maxWidth: 220,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.accentSoft,
-    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: k.accentSoft,
+    paddingHorizontal: spacing.md,
     height: 32
   },
-  fileChipText: { flexShrink: 1, color: colors.fg, fontSize: 12.5, fontFamily: font.mono },
+  fileChipText: { flexShrink: 1, color: k.fg, fontSize: 13, fontFamily: font.mono },
+  // popup do `@` dentro do card: bloco de um tom só, sem borda (nada de moldura na moldura)
   mentions: {
-    marginHorizontal: 8,
-    marginTop: 4,
-    marginBottom: 2,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.elevated,
-    paddingVertical: 4
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: k.hover,
+    paddingVertical: 4,
+    overflow: 'hidden'
   },
   mentionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6
   },
-  mentionNote: { flex: 1, color: colors.subtle, fontSize: 11.5 },
+  mentionNote: { flex: 1, color: k.subtle, fontSize: 12 },
   mentionList: { maxHeight: 200 },
   mentionItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 8
-  },
-  mentionText: { flex: 1, color: colors.fg, fontSize: 13.5, fontFamily: font.mono },
-  mentionParent: { color: colors.subtle },
-  mentionEmpty: { color: colors.subtle, fontSize: 12.5, paddingHorizontal: 10, paddingVertical: 8 },
-  input: {
-    color: colors.fg,
-    fontSize: 15.5,
-    lineHeight: 21,
+    gap: 10,
     minHeight: 40,
-    maxHeight: 150,
-    paddingHorizontal: 14,
-    paddingTop: 6,
-    paddingBottom: 4
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm
   },
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6 },
-  iconBtn: {
-    width: 38,
-    height: 38,
+  mentionText: { flex: 1, color: k.fg, fontSize: 14, fontFamily: font.mono },
+  mentionParent: { color: k.subtle },
+  mentionEmpty: {
+    color: k.subtle,
+    fontSize: 13,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm
+  },
+  // campo 16/22: o espaço acima do texto = o espaço até a linha de botões
+  input: {
+    color: k.fg,
+    fontSize: 16,
+    lineHeight: 22,
+    minHeight: 46,
+    maxHeight: 160,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md
+  },
+  bar: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 19
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingBottom: spacing.sm
   },
-  status: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.success },
-  recDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.danger },
-  recDotBox: { width: 18, alignItems: 'center', justifyContent: 'center' },
-  mirror: { color: colors.fg },
-  partial: { color: colors.fg, opacity: 0.5, fontStyle: 'italic' },
-  hidden: { position: 'absolute', opacity: 0, height: 0, minHeight: 0 },
-  dictErr: {
-    marginHorizontal: 10,
-    marginTop: 4,
-    marginBottom: 2,
-    borderRadius: 10,
-    backgroundColor: 'rgba(248,113,113,0.10)',
-    borderWidth: 1,
-    borderColor: 'rgba(248,113,113,0.35)',
-    padding: 8,
-    gap: 6
-  },
-  dictErrText: { color: colors.fg, fontSize: 12.5, lineHeight: 17 },
-  dictErrLink: { color: colors.accentStrong, fontSize: 12.5, fontWeight: '600' },
-  statusText: { flex: 1, color: colors.subtle, fontSize: 12 },
-  stop: {
+  // botões do composer: pílula de 36, `hover` + ícone `subtle`; pressionado `active` + `fg`
+  iconBtn: {
     width: 36,
     height: 36,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.active,
+    borderRadius: 18,
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    backgroundColor: k.hover
   },
+  iconBtnOn: { backgroundColor: k.active },
+  iconBtnOff: { backgroundColor: k.hover },
+  finish: { backgroundColor: k.accentSoft },
+  dim: { opacity: 0.42 },
+  status: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: k.success },
+  recDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: k.danger },
+  recDotBox: { width: 18, alignItems: 'center', justifyContent: 'center' },
+  mirror: { color: k.fg },
+  partial: { color: k.fg, opacity: 0.5, fontStyle: 'italic' },
+  hidden: { position: 'absolute', opacity: 0, height: 0, minHeight: 0 },
+  // erro do ditado: alerta sem borda (DESIGN §5 Banner)
+  dictErr: {
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: k.dangerSoft,
+    paddingVertical: spacing.md,
+    paddingHorizontal: 14,
+    gap: spacing.sm
+  },
+  dictErrText: { color: k.fg, fontSize: 14, lineHeight: 20 },
+  dictErrLink: { color: k.accentStrong, fontSize: 14, fontWeight: '500' },
+  statusText: { flex: 1, color: k.subtle, fontSize: 13 },
   force: {
     width: 36,
     height: 36,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(245,181,68,0.35)',
-    backgroundColor: colors.warningSoft,
+    borderRadius: 18,
+    backgroundColor: k.warningSoft,
     alignItems: 'center',
     justifyContent: 'center'
   },
+  // Enviar / Parar: ação neutra de alto contraste (`action` + `onAction`)
   send: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
-    backgroundColor: colors.accent,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: k.action,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  sendOff: { backgroundColor: colors.active }
-})
+  sendPressed: { opacity: 0.86, transform: [{ scale: 0.95 }] },
+  sendOff: { backgroundColor: k.hover }
+}))

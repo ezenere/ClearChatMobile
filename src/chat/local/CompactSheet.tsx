@@ -11,7 +11,7 @@ import { Button } from '@/ui/Button'
 import { ToggleRow } from '@/ui/Card'
 import { Sheet } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 const fmt = (n: number): string => n.toLocaleString('pt-BR')
 
@@ -30,6 +30,8 @@ export function CompactSheet({
   onClose: () => void
   onCompact: () => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const toast = useToast()
   const [info, setInfo] = useState<{
     used: number | null
@@ -64,71 +66,78 @@ export function CompactSheet({
       testID="compact-sheet"
     >
       <View style={st.body}>
-        <View style={st.meter} testID="context-meter">
-          <Text style={st.meterText}>
-            {info?.used != null
-              ? `Contexto: ${fmt(info.used)}${info.window ? ` de ${fmt(info.window)} tokens (${Math.round((pct ?? 0) * 100)}%)` : ' tokens'}`
-              : 'Contexto: ainda sem medida (nenhuma resposta com uso de tokens).'}
-          </Text>
-          {pct != null ? (
-            <View style={st.bar}>
-              <View
-                style={[
-                  st.fill,
-                  {
-                    width: `${Math.round(pct * 100)}%`,
-                    backgroundColor:
-                      pct >= (info?.threshold ?? 0.8) ? colors.warning : colors.accent
-                  }
-                ]}
-              />
-            </View>
+        {/* contexto + compactação automática: um grupo `surface` com separador recuado */}
+        <View style={st.group}>
+          <View style={st.meter} testID="context-meter">
+            <Text style={st.meterText}>
+              {info?.used != null
+                ? `Contexto: ${fmt(info.used)}${info.window ? ` de ${fmt(info.window)} tokens (${Math.round((pct ?? 0) * 100)}%)` : ' tokens'}`
+                : 'Contexto: ainda sem medida (nenhuma resposta com uso de tokens).'}
+            </Text>
+            {pct != null ? (
+              <View style={st.bar}>
+                <View
+                  style={[
+                    st.fill,
+                    {
+                      width: `${Math.round(pct * 100)}%`,
+                      backgroundColor:
+                        pct >= (info?.threshold ?? 0.8) ? colors.warning : colors.accent
+                    }
+                  ]}
+                />
+              </View>
+            ) : null}
+          </View>
+          {info ? (
+            <>
+              <View style={st.sep} />
+              <ChatInheritProvider value={inherit}>
+                <View style={st.row}>
+                  <InheritInline units={['autoCompact']}>
+                    <ToggleRow
+                      title="Compactar automaticamente"
+                      subtitle={`Ao passar de ${Math.round(info.threshold * 100)}% da janela de contexto, no próximo passo do agente.`}
+                      value={auto ?? info.auto}
+                      onChange={(v) => {
+                        setInfo({ ...info, auto: v })
+                        try {
+                          hostStack.repo.updateChat(chatId, { config: { autoCompact: v } })
+                        } catch (e) {
+                          toast(describeError(e), 'danger')
+                        }
+                      }}
+                      testID="compact-auto"
+                    />
+                  </InheritInline>
+                </View>
+              </ChatInheritProvider>
+            </>
           ) : null}
         </View>
-        {info ? (
-          <ChatInheritProvider value={inherit}>
-            <View style={{ paddingHorizontal: 6 }}>
-              <InheritInline units={['autoCompact']}>
-                <ToggleRow
-                  title="Compactar automaticamente"
-                  subtitle={`Ao passar de ${Math.round(info.threshold * 100)}% da janela de contexto, no próximo passo do agente.`}
-                  value={auto ?? info.auto}
-                  onChange={(v) => {
-                    setInfo({ ...info, auto: v })
-                    try {
-                      hostStack.repo.updateChat(chatId, { config: { autoCompact: v } })
-                    } catch (e) {
-                      toast(describeError(e), 'danger')
-                    }
-                  }}
-                  testID="compact-auto"
-                />
-              </InheritInline>
-            </View>
-          </ChatInheritProvider>
-        ) : null}
-        <View style={{ paddingHorizontal: 6, paddingTop: 8 }}>
-          <Button
-            title={busy ? 'Compactar no próximo passo' : 'Compactar agora'}
-            icon="layers-outline"
-            onPress={onCompact}
-            testID="compact-now"
-          />
-        </View>
+        <Button
+          title={busy ? 'Compactar no próximo passo' : 'Compactar agora'}
+          icon="layers-outline"
+          onPress={onCompact}
+          testID="compact-now"
+        />
       </View>
     </Sheet>
   )
 }
 
-const st = StyleSheet.create({
-  body: { gap: 6 },
-  meter: { paddingHorizontal: 10, paddingVertical: 8, gap: 8 },
-  meterText: { color: colors.muted, fontSize: 13.5 },
+const useStyles = makeStyles((c) => ({
+  body: { gap: spacing.lg, paddingHorizontal: 4, paddingTop: 4 },
+  group: { backgroundColor: c.surface, borderRadius: radius.lg, overflow: 'hidden' },
+  meter: { paddingHorizontal: spacing.lg, paddingVertical: 14, gap: 10 },
+  meterText: { color: c.fg, fontSize: 15, lineHeight: 21 },
   bar: {
     height: 6,
     borderRadius: radius.pill,
-    backgroundColor: colors.active,
+    backgroundColor: c.active,
     overflow: 'hidden'
   },
-  fill: { height: 6, borderRadius: radius.pill }
-})
+  fill: { height: 6, borderRadius: radius.pill },
+  sep: { height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: spacing.lg },
+  row: { paddingHorizontal: spacing.lg, paddingVertical: 6 }
+}))

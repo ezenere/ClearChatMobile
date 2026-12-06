@@ -1304,6 +1304,23 @@ Nos testes (`tests/setup.ts`) o WebCrypto do Node é **trocado** pelo shim, `Com
 o backend do Argon2 é o `hash-wasm` real — os vetores exercitam o mesmo código que roda no aparelho. O
 Argon2 nativo é validado no aparelho pelo self-test (mesma saída do hash-wasm, byte a byte).
 
+## Aparência e design system (2026-12-05)
+
+O visual segue o **[`DESIGN.md`](DESIGN.md)** — o mesmo design system do app desktop (inspirado no
+OpenBot): moldura (barra de status + cabeçalho) e folha arredondada com o conteúdo, superfícies em vez
+de bordas, controles em pílula, ação neutra de alto contraste e a cor do tema para estado.
+
+- **Configurações → Aparência** (`src/app/(app)/settings/appearance.tsx`): Tema (Sistema / Claro /
+  Escuro), Cor do tema (12 cores, padrão Violeta), Fundo tingido, Seus balões e uma prévia. Local do
+  aparelho (kv `ui.appearance`, não sincroniza — como no desktop); a troca vale na hora em todas as
+  telas, e os componentes nativos (diálogos, teclado) seguem pelo `Appearance.setColorScheme`.
+- A paleta é a do desktop: `@shared/appearance` (vendorado). `src/ui/palette.ts` converte em cores do
+  React Native; `src/ui/theme.ts` guarda o tema atual — componentes usam `makeStyles`/`useTheme` (nunca
+  cor em constante de módulo: o React Compiler memoriza por identidade, e o tema troca ao vivo).
+- Ícone prisma (o do desktop): `scripts/brand-svgs.py` → `assets/brand/*.svg` → `scripts/make-icons.sh`.
+  `userInterfaceStyle: automatic` (modo Sistema). Ícone e cores nativas exigem `prebuild` + build.
+- Testes: `tests/appearance.test.ts` (padrão, neutros, contraste das 12 cores nos dois esquemas, balões).
+
 ## Estrutura
 
 ```
@@ -1329,7 +1346,8 @@ src/voice/             voz: STT/TTS pela API, sessão, microfone (expo-audio/tes
 src/crypto/            cripto do protocolo para o app (reexporta a vendorada)
 src/platform/          polyfills e trocas para o Hermes
 src/selftest/          casos dos vetores + checagens da plataforma (Vitest e aparelho)
-src/ui/                tema (tokens do desktop) e componentes
+src/ui/                tema (palette.ts: paleta do desktop → cores RN; theme.ts: useTheme/makeStyles) e
+                       componentes — o visual segue o DESIGN.md
 src/vendor/            cópias geradas — não editar
 tests/                 Vitest (unitários) e tests/integration/ (servidor real)
 ```

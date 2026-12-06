@@ -5,7 +5,7 @@
 // chat que herda a persona (1.10.0) mostra a memória EFETIVA; mudada aqui vira deste chat ("↺ neste
 // chat" volta a herdar).
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { normalizeMemoryConfig, type MemoryCollection, type MemoryConfig } from '@shared/memory'
 import { describeError } from '@/account/errors'
 import { ChatInheritProvider, InheritLabel } from '@/chat/InheritMark'
@@ -15,7 +15,7 @@ import { MemoryConfigEditor } from '@/settings/MemoryConfigEditor'
 import { Button } from '@/ui/Button'
 import { Sheet } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors } from '@/ui/theme'
+import { makeStyles } from '@/ui/theme'
 
 export function MemorySheet({
   chatId,
@@ -55,6 +55,7 @@ function loadMemory(chatId: string): { cfg: MemoryConfig; cols: MemoryCollection
 }
 
 function MemoryBody({ chatId, sessionId }: { chatId: string; sessionId: string }) {
+  const st = useStyles()
   const toast = useToast()
   const [initial] = useState(() => loadMemory(chatId))
   const [cfg, setCfg] = useState<MemoryConfig | null>(initial.cfg)
@@ -130,7 +131,7 @@ function MemoryBody({ chatId, sessionId }: { chatId: string; sessionId: string }
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   body: { gap: 4 },
-  note: { color: colors.subtle, fontSize: 12, lineHeight: 17, paddingTop: 8 }
-})
+  note: { color: c.subtle, fontSize: 13, lineHeight: 18, paddingTop: 8, paddingHorizontal: 4 }
+}))

@@ -4,11 +4,12 @@ import { Stack, useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { captchaBroker } from '@/account/native'
 import { useSession } from '@/account/react'
-import { colors } from '@/ui/theme'
+import { useTheme } from '@/ui/theme'
 
 export default function AuthLayout() {
   const { phase } = useSession()
   const router = useRouter()
+  const { colors } = useTheme()
 
   useEffect(() => {
     captchaBroker.setOpener(() => router.push('/captcha'))
@@ -19,7 +20,7 @@ export default function AuthLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: colors.bg },
+        contentStyle: { backgroundColor: colors.frame },
         animation: 'slide_from_right'
       }}
     >

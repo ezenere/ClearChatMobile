@@ -3,16 +3,17 @@
 // voltar da raiz descarta o que não foi salvo (como antes).
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { PersonaDraftProvider } from '@/settings/config/persona'
-import { colors } from '@/ui/theme'
+import { useTheme } from '@/ui/theme'
 
 export default function PersonaEditorLayout() {
   const { id } = useLocalSearchParams<{ id: string }>()
+  const { colors } = useTheme()
   return (
     <PersonaDraftProvider key={id} id={id}>
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: colors.frame },
           animation: 'slide_from_right'
         }}
       />

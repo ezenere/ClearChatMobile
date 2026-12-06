@@ -12,9 +12,10 @@ import type { MergeCounts, MergeInfo, MergePriority, MergeState } from '@/data/m
 import { Button } from '@/ui/Button'
 import { Banner, Card, Logo } from '@/ui/Card'
 import { Hero, Screen } from '@/ui/Screen'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 
 function CountTable({ info }: { info: MergeInfo }) {
+  const st = useStyles()
   const rows: [string, keyof MergeCounts][] = [
     ['Provedores', 'providers'],
     ['Chats', 'chats'],
@@ -40,6 +41,8 @@ function CountTable({ info }: { info: MergeInfo }) {
 }
 
 export function MergeScreen({ state }: { state: MergeState }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [busy, setBusy] = useState<MergePriority | null>(null)
   const [error, setError] = useState<string | null>(null)
   const merge = firstLoginMerge()
@@ -58,7 +61,8 @@ export function MergeScreen({ state }: { state: MergeState }) {
     return (
       <Screen testID="screen-merge-progress">
         <View style={st.center}>
-          <ActivityIndicator color={colors.accentStrong} size="large" />
+          <Logo size={64} />
+          <ActivityIndicator color={colors.subtle} style={st.spin} />
           <Text style={st.centerTitle}>
             {state.phase === 'checking'
               ? 'Baixando os dados da conta…'
@@ -148,7 +152,7 @@ export function MergeScreen({ state }: { state: MergeState }) {
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   top: { gap: spacing.lg, marginTop: spacing.xl },
   center: {
     flex: 1,
@@ -158,14 +162,27 @@ const st = StyleSheet.create({
     paddingHorizontal: 30,
     minHeight: 400
   },
-  centerTitle: { color: colors.fg, fontSize: 16.5, fontWeight: '600', textAlign: 'center' },
-  centerText: { color: colors.muted, fontSize: 14, textAlign: 'center' },
+  spin: { marginTop: spacing.sm },
+  centerTitle: { color: c.fg, fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  centerText: { color: c.muted, fontSize: 15, textAlign: 'center' },
   actions: { gap: spacing.sm },
   choice: { flexDirection: 'row', gap: spacing.sm },
-  row: { flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 9 },
-  headRow: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  cell: { flex: 1, fontSize: 14 },
-  label: { color: colors.muted },
-  head: { color: colors.subtle, fontSize: 12, textAlign: 'right' },
-  num: { color: colors.fg, textAlign: 'right', fontVariant: ['tabular-nums'] }
-})
+  // tabela das contagens: linhas de grupo (cabeçalho 13/500 subtle e separador recuado)
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md
+  },
+  headRow: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: c.borderStrong,
+    marginHorizontal: spacing.lg,
+    paddingHorizontal: 0,
+    paddingVertical: 10
+  },
+  cell: { flex: 1, fontSize: 16 },
+  label: { color: c.fg },
+  head: { color: c.subtle, fontSize: 13, fontWeight: '500', textAlign: 'right' },
+  num: { color: c.fg, textAlign: 'right', fontVariant: ['tabular-nums'] }
+}))

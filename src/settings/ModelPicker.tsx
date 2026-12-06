@@ -3,15 +3,7 @@
 // resumidor do Smart-Approve. Só provedores de chat (a ElevenLabs é só voz).
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useState } from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { isChatProvider } from '@shared/providerKinds'
 import type { ModelInfo, Provider } from '@shared/types'
 import { describeError } from '@/account/errors'
@@ -19,7 +11,8 @@ import { listModels } from '@/agent/providers'
 import { useRouter } from 'expo-router'
 import { Chip, type ChipTone } from '@/ui/Help'
 import { Sheet } from '@/ui/Sheet'
-import { colors, radius } from '@/ui/theme'
+import { useSurface } from '@/ui/surface'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 export interface ModelsState {
   pid: string
@@ -74,6 +67,8 @@ export function ModelPicker({
   noneLabel?: string
   onNone?: () => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [q, setQ] = useState('')
   const needle = q.trim().toLowerCase()
   const shown = (models ?? [])
@@ -87,9 +82,15 @@ export function ModelPicker({
   return (
     <Sheet visible={visible} onClose={onClose} title="Modelo" testID="model-picker" maxHeight="90%">
       {noneLabel && onNone ? (
-        <Pressable onPress={onNone} style={st.modelRow} testID="model-none">
-          <Ionicons name="remove-circle-outline" size={16} color={colors.muted} />
-          <Text style={[st.modelId, !model && { color: colors.accentStrong }]}>{noneLabel}</Text>
+        <Pressable
+          onPress={onNone}
+          style={({ pressed }) => [st.modelRow, pressed && st.pressed]}
+          testID="model-none"
+        >
+          <Ionicons name="remove-circle-outline" size={20} color={colors.subtle} />
+          <Text style={[st.modelId, st.flex, !model && { color: colors.accentStrong }]}>
+            {noneLabel}
+          </Text>
         </Pressable>
       ) : null}
       <ScrollView
@@ -103,16 +104,16 @@ export function ModelPicker({
             <Pressable
               key={p.id}
               onPress={() => onProvider(p.id)}
-              style={[st.chip, on && st.chipOn]}
+              style={({ pressed }) => [st.chip, on && st.chipOn, pressed && !on && st.chipPressed]}
               testID={`provider-${p.name}`}
             >
-              <Text style={[st.chipText, on && { color: colors.fg }]}>{p.name}</Text>
+              <Text style={[st.chipText, on && st.chipTextOn]}>{p.name}</Text>
             </Pressable>
           )
         })}
       </ScrollView>
       <View style={st.search}>
-        <Ionicons name="search" size={16} color={colors.subtle} />
+        <Ionicons name="search" size={18} color={colors.subtle} />
         <TextInput
           testID="model-search"
           value={q}
@@ -125,23 +126,27 @@ export function ModelPicker({
         />
       </View>
       {q.trim() && !shown.some((m) => m.id === q.trim()) ? (
-        <Pressable onPress={() => onModel(q.trim())} style={st.modelRow} testID="model-use-typed">
-          <Ionicons name="create-outline" size={16} color={colors.accentStrong} />
-          <Text style={st.modelId}>Usar “{q.trim()}”</Text>
+        <Pressable
+          onPress={() => onModel(q.trim())}
+          style={({ pressed }) => [st.modelRow, pressed && st.pressed]}
+          testID="model-use-typed"
+        >
+          <Ionicons name="create-outline" size={20} color={colors.subtle} />
+          <Text style={[st.modelId, st.flex]}>Usar “{q.trim()}”</Text>
         </Pressable>
       ) : null}
       {error ? <Text style={[st.hint, { color: colors.warning }]}>{error}</Text> : null}
       {!models && !error && providerId ? (
-        <ActivityIndicator color={colors.accentStrong} style={{ marginVertical: 16 }} />
+        <ActivityIndicator color={colors.subtle} style={{ marginVertical: 16 }} />
       ) : null}
       {shown.map((m) => (
         <Pressable
           key={m.id}
           onPress={() => onModel(m.id)}
-          style={st.modelRow}
+          style={({ pressed }) => [st.modelRow, pressed && st.pressed]}
           testID={`model-${m.id}`}
         >
-          <View style={{ flex: 1 }}>
+          <View style={st.flex}>
             <Text
               style={[st.modelId, m.id === model && { color: colors.accentStrong }]}
               numberOfLines={1}
@@ -161,7 +166,7 @@ export function ModelPicker({
             ) : null}
           </View>
           {m.id === model ? (
-            <Ionicons name="checkmark" size={18} color={colors.accentStrong} />
+            <Ionicons name="checkmark" size={20} color={colors.accentStrong} />
           ) : null}
         </Pressable>
       ))}
@@ -193,6 +198,10 @@ export function ModelField({
   note?: string | null
   noteTone?: ChipTone
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  // numa folha (`elevated`) o grupo usa `hover` — `surface` sumiria no claro (ui/surface.ts)
+  const onSheet = useSurface() === 'sheet'
   const router = useRouter()
   const chat = chatProvidersOf(providers)
   const [open, setOpen] = useState(false)
@@ -214,12 +223,23 @@ export function ModelField({
       <Pressable
         // sem provedor de chat: o aviso é a ação (cadastrar)
         onPress={() => (chat.length ? setOpen(true) : router.push('/settings/providers'))}
-        style={[st.card, !chat.length && st.cardWarn]}
+        style={({ pressed }) => [
+          st.card,
+          onSheet && st.cardOnSheet,
+          !chat.length && st.cardWarn,
+          pressed && (chat.length ? { backgroundColor: colors.active } : { opacity: 0.7 })
+        ]}
         testID={testID}
         accessibilityRole="button"
       >
-        <Ionicons name="hardware-chip-outline" size={20} color={colors.accentStrong} />
-        <View style={{ flex: 1 }}>
+        <View style={[st.tile, !chat.length && st.tileWarn]}>
+          <Ionicons
+            name="hardware-chip-outline"
+            size={18}
+            color={chat.length ? colors.subtle : colors.warning}
+          />
+        </View>
+        <View style={st.cardText}>
           <Text style={[st.cardTitle, !chat.length && { color: colors.warning }]} numberOfLines={1}>
             {value?.model && !missing
               ? value.model
@@ -240,7 +260,7 @@ export function ModelField({
             </View>
           ) : null}
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+        <Ionicons name="chevron-forward" size={18} color={colors.faint} />
       </Pressable>
       <ModelPicker
         visible={open}
@@ -269,51 +289,70 @@ export function ModelField({
   )
 }
 
-const st = StyleSheet.create({
-  hint: { color: colors.subtle, fontSize: 12.5, lineHeight: 18 },
-  chips: { gap: 8, paddingVertical: 4 },
+const useStyles = makeStyles((c) => ({
+  flex: { flex: 1 },
+  hint: { color: c.subtle, fontSize: 13, lineHeight: 18, marginHorizontal: 10 },
+  // provedores: pílulas de 36 (`hover`; o escolhido `accentSoft` + `accentStrong`), sem borda
+  chips: { gap: spacing.sm, paddingVertical: 4, paddingHorizontal: 4 },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    height: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border
+    backgroundColor: c.hover
   },
-  chipOn: { backgroundColor: colors.active, borderColor: colors.accent },
-  chipText: { color: colors.muted, fontSize: 13 },
+  chipPressed: { backgroundColor: c.active },
+  chipOn: { backgroundColor: c.accentSoft },
+  chipText: { color: c.muted, fontSize: 14, fontWeight: '500' },
+  chipTextOn: { color: c.accentStrong },
+  // o campo: um grupo de uma linha (tile neutro, modelo 16, provedor 14 subtle, ›)
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 14,
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    minHeight: 64,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
+    backgroundColor: c.surface
   },
-  cardWarn: { borderColor: 'rgba(245, 181, 68, 0.38)', backgroundColor: colors.warningSoft },
-  cardTitle: { color: colors.fg, fontSize: 15, fontWeight: '500' },
-  sub: { color: colors.subtle, fontSize: 12.5 },
+  cardOnSheet: { backgroundColor: c.hover },
+  cardWarn: { backgroundColor: c.warningSoft },
+  tile: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  tileWarn: { backgroundColor: c.warningSoft },
+  cardText: { flex: 1, gap: 2 },
+  cardTitle: { color: c.fg, fontSize: 16 },
+  sub: { color: c.subtle, fontSize: 14, lineHeight: 19 },
+  // busca da folha: pílula de 44 sem borda (`hover` aparece sobre a folha nos dois esquemas)
   search: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginVertical: 8,
-    paddingHorizontal: 12,
-    height: 42,
-    borderRadius: radius.md,
-    backgroundColor: colors.bg,
-    borderWidth: 1,
-    borderColor: colors.border
+    gap: spacing.sm,
+    marginVertical: spacing.sm,
+    marginHorizontal: 4,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: c.hover
   },
-  searchInput: { flex: 1, color: colors.fg, fontSize: 15, paddingVertical: 0 },
+  searchInput: { flex: 1, color: c.fg, fontSize: 16, paddingVertical: 0 },
+  // linhas da folha (= SheetItem): sem divisores, pressionado `hover` raio 12
   modelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 11,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+    gap: spacing.md,
+    minHeight: 52,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: radius.md
   },
-  modelId: { color: colors.fg, fontSize: 14.5 }
-})
+  pressed: { backgroundColor: c.hover },
+  modelId: { color: c.fg, fontSize: 16 }
+}))

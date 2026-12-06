@@ -25,9 +25,10 @@ import { readAt, settings, useSettingsVersion } from '@/settings/react'
 import { FieldLabel, Note, SettingsScreen } from '@/settings/ui'
 import { Button, TextButton } from '@/ui/Button'
 import { Banner, Card, ToggleRow } from '@/ui/Card'
+import { Group } from '@/settings/config/common'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { useToast } from '@/ui/Toast'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 /** Campo que edita no lugar: toque → caixa de texto com contador; salvar/cancelar. */
 function InlineEdit({
@@ -49,6 +50,8 @@ function InlineEdit({
   testID?: string
   big?: boolean
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(value)
   const v = cleanField(text, max, required)
@@ -79,7 +82,8 @@ function InlineEdit({
         multiline={multiline}
         placeholder={placeholder}
         placeholderTextColor={colors.faint}
-        style={[st.input, big && { fontSize: 17, fontWeight: '600' }]}
+        selectionColor={colors.accentStrong}
+        style={[st.input, st.inputFocus, big && { fontSize: 17, fontWeight: '600' }]}
       />
       <View style={st.editRow}>
         <Counter text={text} max={max} />
@@ -103,6 +107,8 @@ export default function MemoryItem() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const router = useRouter()
   const toast = useToast()
+  const st = useStyles()
+  const { colors } = useTheme()
   const version = useSettingsVersion()
   const { m, cols, all } = readAt(version, () => {
     try {
@@ -218,7 +224,8 @@ export default function MemoryItem() {
                 onChangeText={setFactText}
                 autoFocus
                 multiline
-                style={st.input}
+                selectionColor={colors.accentStrong}
+                style={[st.input, st.inputFocus]}
                 testID="memory-fact-input"
               />
               <View style={st.editRow}>
@@ -293,6 +300,7 @@ export default function MemoryItem() {
             onChangeText={setAdding}
             placeholder="Novo detalhe"
             placeholderTextColor={colors.faint}
+            selectionColor={colors.accentStrong}
             onSubmitEditing={addFact}
             style={[st.input, { flex: 1 }]}
           />
@@ -309,7 +317,7 @@ export default function MemoryItem() {
         <Note>Limite de detalhes atingido.</Note>
       )}
 
-      <Card>
+      <Group>
         <ToggleRow
           title="Sempre carregar"
           help="Vai no índice com os detalhes (o modelo vê sem precisar buscar)."
@@ -317,7 +325,7 @@ export default function MemoryItem() {
           onChange={(pinned) => save({ pinned })}
           testID="memory-pinned"
         />
-      </Card>
+      </Group>
 
       {targets.length ? (
         <>
@@ -329,7 +337,7 @@ export default function MemoryItem() {
                 onPress={() => {
                   if (save({ collectionId: c.id })) toast(`Movida para “${c.name}”`)
                 }}
-                style={st.chip}
+                style={({ pressed }) => [st.chip, pressed && { backgroundColor: colors.active }]}
                 testID={`memory-move-${c.name}`}
               >
                 <Text style={st.chipText}>{c.name}</Text>
@@ -369,43 +377,46 @@ export default function MemoryItem() {
   )
 }
 
-const st = StyleSheet.create({
+// campos como o TextField (control, borda borderStrong; em edição, borda subtle — sem a cor do tema),
+// detalhes = linhas de grupo com separador recuado, "Mover para" = pílulas sem borda (DESIGN.md §5)
+const useStyles = makeStyles((c) => ({
   inline: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 4 },
-  title: { flex: 1, color: colors.fg, fontSize: 20, fontWeight: '600' },
-  body: { flex: 1, color: colors.fg, fontSize: 14.5, lineHeight: 21 },
-  meta: { color: colors.subtle, fontSize: 12.5 },
-  link: { color: colors.accentStrong },
+  title: { flex: 1, color: c.fg, fontSize: 22, lineHeight: 28, fontWeight: '600' },
+  body: { flex: 1, color: c.fg, fontSize: 15, lineHeight: 22 },
+  meta: { color: c.subtle, fontSize: 13 },
+  link: { color: c.accentStrong },
   input: {
-    color: colors.fg,
-    fontSize: 14.5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    color: c.fg,
+    fontSize: 16,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.elevated
+    borderColor: c.borderStrong,
+    backgroundColor: c.control
   },
+  inputFocus: { borderColor: c.subtle },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   fact: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10
+    marginHorizontal: spacing.lg,
+    paddingVertical: spacing.md
   },
-  factSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  factEdit: { padding: spacing.md, gap: 6 },
-  bullet: { color: colors.subtle, fontSize: 14.5, lineHeight: 21 },
-  none: { color: colors.faint, fontSize: 13, padding: spacing.md },
+  factSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderStrong },
+  factEdit: { padding: spacing.lg, gap: spacing.sm },
+  bullet: { color: c.subtle, fontSize: 15, lineHeight: 22 },
+  none: { color: c.faint, fontSize: 14, padding: spacing.lg },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    height: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
+    backgroundColor: c.hover
   },
-  chipText: { color: colors.muted, fontSize: 13 }
-})
+  chipText: { color: c.fg, fontSize: 14, fontWeight: '500' }
+}))

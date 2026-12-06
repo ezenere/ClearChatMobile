@@ -7,13 +7,15 @@ import { providerKind } from '@shared/providerKinds'
 import { KIND_SHORT, maskApiKey } from '@/settings/records'
 import { readAt, settings, useSettingsVersion } from '@/settings/react'
 import { useSession } from '@/account/react'
+import { Group } from '@/settings/config/common'
 import { Note, Row, SettingsScreen } from '@/settings/ui'
-import { BottomBarButton } from '@/ui/BottomBar'
-import { Card, Divider } from '@/ui/Card'
-import { colors } from '@/ui/theme'
+import { Button } from '@/ui/Button'
+import { makeStyles, radius, useTheme } from '@/ui/theme'
 
 export default function Providers() {
   const router = useRouter()
+  const st = useStyles()
+  const { colors } = useTheme()
   const version = useSettingsVersion()
   const local = useSession().phase === 'local'
   const { list, def } = readAt(version, () => ({
@@ -25,33 +27,24 @@ export default function Providers() {
       title="Provedores"
       testID="screen-providers"
       help={`Endpoints compatíveis com a API da OpenAI (chat/completions), OpenRouter ou a API nativa da Anthropic — e provedores só de voz (ElevenLabs).\n\n${local ? 'Sem conta, a chave fica só neste celular e vai apenas ao próprio provedor.' : 'A chave fica cifrada no sync e só é decifrada nos seus aparelhos.'}`}
-      footer={
-        <BottomBarButton
-          title="Adicionar provedor"
-          icon="add"
-          onPress={() =>
-            router.push({ pathname: '/settings/provider/[id]', params: { id: 'new' } })
-          }
-          testID="provider-add"
-        />
-      }
     >
       {list.length ? (
-        <Card padded={false}>
-          {list.map((p, i) => {
+        <Group bare icon>
+          {list.map((p) => {
             const kind = providerKind(p)
             const key = maskApiKey(p.apiKey)
             return (
               <View key={p.id}>
-                {i ? <Divider /> : null}
                 <Row
                   testID={`provider-row-${p.name}`}
                   left={
-                    <Ionicons
-                      name={kind === 'elevenlabs' ? 'mic-outline' : 'server-outline'}
-                      size={20}
-                      color={colors.muted}
-                    />
+                    <View style={st.tile}>
+                      <Ionicons
+                        name={kind === 'elevenlabs' ? 'mic-outline' : 'server-outline'}
+                        size={18}
+                        color={colors.subtle}
+                      />
+                    </View>
                   }
                   title={p.name || 'Provedor'}
                   badge={p.id === def ? 'padrão' : null}
@@ -59,15 +52,36 @@ export default function Providers() {
                   onPress={() =>
                     router.push({ pathname: '/settings/provider/[id]', params: { id: p.id } })
                   }
-                  right={<Ionicons name="chevron-forward" size={18} color={colors.subtle} />}
+                  right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />}
                 />
               </View>
             )
           })}
-        </Card>
+        </Group>
       ) : (
         <Note>Nenhum provedor ainda.</Note>
       )}
+      <Button
+        title="Adicionar provedor"
+        icon="add"
+        variant="secondary"
+        size="sm"
+        full={false}
+        onPress={() => router.push({ pathname: '/settings/provider/[id]', params: { id: 'new' } })}
+        testID="provider-add"
+      />
     </SettingsScreen>
   )
 }
+
+// tile de ícone neutro (DESIGN.md §5)
+const useStyles = makeStyles((c) => ({
+  tile: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  }
+}))

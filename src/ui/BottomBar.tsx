@@ -1,16 +1,16 @@
-// Barras do pé da tela de ponta a ponta: o próprio elemento (o botão principal, o composer) é a
-// área de baixo — sem caixa com borda por cima de uma faixa de outra cor — e a cor dele desce até a
-// borda da tela, cobrindo o recuo da barra de gestos / home indicator (useSafeAreaInsets, Android e
-// iOS). Com o teclado aberto esse recuo não existe mais: ele encolhe junto com a animação do teclado
-// (react-native-keyboard-controller), então a barra encosta no teclado sem faixa vazia e sem pulo.
-import Ionicons from '@expo/vector-icons/Ionicons'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+// Barra fixa no pé da tela (DESIGN.md §4 "Barra fixa embaixo"): o botão primário de 48 (raio 12) fica
+// na própria folha — fundo `bg`, sem borda nem faixa de outra cor —, com 16 px nas laterais e 12 em
+// cima; o recuo inferior (barra de gestos / home indicator, useSafeAreaInsets, Android e iOS) fica
+// abaixo dele, na cor da folha. Com o teclado aberto esse recuo não existe mais: ele encolhe junto com
+// a animação do teclado (react-native-keyboard-controller), então a barra encosta no teclado sem
+// faixa vazia e sem pulo.
+import { StyleSheet, View } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { IconName } from './Button'
+import { Button, type IconName } from './Button'
 import { keyboardAwareInset } from './insets'
-import { colors, spacing } from './theme'
+import { makeStyles, spacing } from './theme'
 
 /**
  * Espaço do recuo inferior (barra de gestos / home indicator) no fim de uma barra do pé da tela,
@@ -26,10 +26,21 @@ export function BottomInset({ extra = 0 }: { extra?: number }) {
   return <Animated.View style={style} pointerEvents="none" />
 }
 
+/** Recuo abaixo do botão: o da barra de gestos, nunca menos que 12 (com o teclado aberto, 12). */
+function BarInset() {
+  const insets = useSafeAreaInsets()
+  const { progress } = useReanimatedKeyboardAnimation()
+  const bottom = insets.bottom
+  const style = useAnimatedStyle(() => ({
+    height: Math.max(BAR_GAP, keyboardAwareInset(bottom, progress.value))
+  }))
+  return <Animated.View style={style} pointerEvents="none" />
+}
+
 /**
- * Botão principal no pé da tela: a barra inteira é o botão (roxa, sem borda nem cantos). Com
- * `secondary`, uma ação ao lado, à esquerda (escura — ex.: "Descartar alterações"); aí o principal
- * vai sem ícone (as duas cabem lado a lado).
+ * Botão principal no pé da tela (primary, 48, raio 12) sobre a folha. Com `secondary`, uma ação ao
+ * lado, à esquerda (secondary — ex.: "Descartar alterações"); aí o principal vai sem ícone (os dois
+ * cabem lado a lado).
  */
 export function BottomBarButton({
   title,
@@ -48,92 +59,52 @@ export function BottomBarButton({
   testID?: string
   secondary?: { title: string; onPress: () => void; testID?: string }
 }) {
-  const inactive = !!disabled || !!loading
-  const fg = disabled && !loading ? 'rgba(255,255,255,0.55)' : colors.onAccent
-  if (secondary)
-    return (
-      <View style={st.split}>
-        <Pressable
-          testID={secondary.testID}
-          accessibilityRole="button"
-          accessibilityLabel={secondary.title}
-          disabled={!!loading}
-          onPress={secondary.onPress}
-          style={({ pressed }) => [
-            st.secondary,
-            { backgroundColor: pressed ? colors.active : colors.elevated }
-          ]}
-        >
-          <View style={[st.row, st.secondaryRow]}>
-            <Text numberOfLines={1} style={[st.secondaryText, { color: colors.fg }]}>
-              {secondary.title}
-            </Text>
-          </View>
-          <BottomInset />
-        </Pressable>
-        <View style={st.primary}>
-          <BottomBarButton
-            title={title}
-            onPress={onPress}
-            loading={loading}
-            disabled={disabled}
-            testID={testID}
-          />
-        </View>
-      </View>
-    )
+  const st = useStyles()
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ disabled: inactive, busy: !!loading }}
-      disabled={inactive}
-      onPress={onPress}
-      style={({ pressed }) => [
-        st.bar,
-        {
-          backgroundColor:
-            disabled && !loading ? BAR_DISABLED : pressed ? BAR_PRESSED : colors.accent
-        }
-      ]}
-    >
-      <View style={st.row}>
-        {loading ? (
-          <ActivityIndicator size="small" color={colors.onAccent} />
-        ) : icon ? (
-          <Ionicons name={icon} size={19} color={fg} />
+    <View style={st.bar}>
+      <View style={fixed.row}>
+        {secondary ? (
+          <Button
+            title={secondary.title}
+            variant="secondary"
+            full={false}
+            disabled={!!loading}
+            onPress={secondary.onPress}
+            testID={secondary.testID}
+            style={fixed.secondary}
+          />
         ) : null}
-        <Text numberOfLines={1} style={[st.text, { color: fg }]}>
-          {title}
-        </Text>
+        <Button
+          title={title}
+          icon={secondary ? undefined : icon}
+          loading={loading}
+          disabled={disabled}
+          onPress={onPress}
+          testID={testID}
+          style={fixed.primary}
+        />
       </View>
-      <BottomInset />
-    </Pressable>
+      <BarInset />
+    </View>
   )
 }
 
-/** Roxo do botão sobre o fundo escuro: pressionado e desativado (sem transparência, que mostraria o que está atrás). */
-const BAR_PRESSED = '#7c4ee6'
-const BAR_DISABLED = '#45306f'
+const BAR_GAP = spacing.md
 
-/** Altura da área tocável do botão (acima do recuo inferior). */
-export const BOTTOM_BAR_HEIGHT = 56
+/** Altura da barra acima do recuo inferior (12 em cima + o botão de 48). */
+export const BOTTOM_BAR_HEIGHT = BAR_GAP + 48
 
-const st = StyleSheet.create({
-  bar: { alignSelf: 'stretch' },
-  split: { flexDirection: 'row', alignSelf: 'stretch' },
-  secondary: { flexShrink: 0 },
-  secondaryRow: { paddingHorizontal: spacing.md },
-  secondaryText: { fontSize: 15, fontWeight: '500' },
-  primary: { flex: 1 },
-  row: {
-    height: BOTTOM_BAR_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg
-  },
-  text: { fontSize: 16, fontWeight: '600', letterSpacing: 0.1 }
+const fixed = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  secondary: { flexShrink: 0, maxWidth: '50%' },
+  primary: { flex: 1 }
 })
+
+const useStyles = makeStyles((c) => ({
+  bar: {
+    alignSelf: 'stretch',
+    backgroundColor: c.bg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: BAR_GAP
+  }
+}))

@@ -12,7 +12,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View
@@ -46,9 +45,10 @@ import { useLocationPrefs } from '@/location/react'
 import { locationApprovalText, usesLocationApproval } from '@/location/service'
 import { sessionLabel } from '@/chat/viewModel'
 import { useAttachment } from '@/data/react'
-import type { IconName } from '@/ui/Button'
+import { mixHex } from '@shared/appearance'
+import { Button, type IconName } from '@/ui/Button'
 import { Sheet } from '@/ui/Sheet'
-import { colors, font, radius } from '@/ui/theme'
+import { alpha, font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 const haptic = (kind: 'allow' | 'deny'): void => {
   void (
@@ -58,6 +58,7 @@ const haptic = (kind: 'allow' | 'deny'): void => {
   ).catch(() => undefined)
 }
 
+/** Botão dos cards (= `Button` do design system: raio 12, sem borda; `sm` = 36 nas linhas). */
 function Btn({
   label,
   onPress,
@@ -66,59 +67,32 @@ function Btn({
   disabled,
   loading,
   testID,
-  flex
+  flex,
+  size = 'md'
 }: {
   label: string
   onPress: () => void
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
+  variant?: 'primary' | 'secondary' | 'danger' | 'dangerGhost' | 'ghost'
   icon?: IconName
   disabled?: boolean
   loading?: boolean
   testID?: string
   flex?: boolean
+  size?: 'md' | 'sm'
 }) {
-  const v = BTN[variant]
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled || loading}
+    <Button
+      title={label}
       onPress={onPress}
-      style={({ pressed }) => [
-        p.btn,
-        { backgroundColor: pressed ? v.pressed : v.bg, borderColor: v.border },
-        flex && { flex: 1 },
-        (disabled || loading) && { opacity: 0.5 }
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator size={14} color={v.fg} />
-      ) : icon ? (
-        <Ionicons name={icon} size={16} color={v.fg} />
-      ) : null}
-      <Text style={[p.btnText, { color: v.fg }]} numberOfLines={1}>
-        {label}
-      </Text>
-    </Pressable>
+      variant={variant}
+      size={size}
+      icon={icon}
+      disabled={disabled}
+      loading={loading}
+      testID={testID}
+      style={flex ? { flex: 1 } : undefined}
+    />
   )
-}
-
-const BTN = {
-  primary: { bg: colors.accent, pressed: '#7c4ee6', fg: '#fff', border: colors.accent },
-  secondary: {
-    bg: colors.elevated,
-    pressed: colors.active,
-    fg: colors.fg,
-    border: colors.borderStrong
-  },
-  danger: {
-    bg: colors.dangerSoft,
-    pressed: 'rgba(248,113,113,0.2)',
-    fg: colors.danger,
-    border: 'rgba(248,113,113,0.35)'
-  },
-  ghost: { bg: 'transparent', pressed: colors.hover, fg: colors.muted, border: 'transparent' }
 }
 
 // ---------------- Smart-Approve ----------------
@@ -130,6 +104,8 @@ const FALLBACK_LABEL: Record<NonNullable<SmartApproveRecord['fallback']>, string
 }
 
 export function SmartVerdict({ rec }: { rec: SmartApproveRecord }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const head =
     rec.decision === 'approve'
       ? {
@@ -161,7 +137,7 @@ export function SmartVerdict({ rec }: { rec: SmartApproveRecord }) {
   return (
     <View style={p.smart} testID="smart-verdict">
       <View style={p.row}>
-        <Ionicons name={head.icon} size={14} color={head.c} />
+        <Ionicons name={head.icon} size={16} color={head.c} />
         <Text style={[p.smartHead, { color: head.c }]} numberOfLines={1}>
           {head.text}
         </Text>
@@ -211,6 +187,8 @@ export function ApprovalPanel({
   ) => Promise<boolean>
   onOpenSession: (sessionId: string) => void
 }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const [sel, setSel] = useState<{ id: string; index: number }>({ id: '', index: 0 })
   if (!approvals.length) return null
   const found = approvals.findIndex((a) => a.id === sel.id)
@@ -222,7 +200,7 @@ export function ApprovalPanel({
   return (
     <View style={[p.card, p.cardWarn]} testID="approval-panel">
       <View style={p.row}>
-        <Ionicons name="hand-left-outline" size={15} color={colors.warning} />
+        <Ionicons name="hand-left-outline" size={16} color={colors.warning} />
         <Text style={p.kicker} numberOfLines={1}>
           {fromSub ? `Subagente “${sessionLabel(sub!)}”` : 'Aprovação pendente'}
         </Text>
@@ -232,10 +210,14 @@ export function ApprovalPanel({
               hitSlop={8}
               disabled={index === 0}
               onPress={() => go(index - 1)}
-              style={{ opacity: index === 0 ? 0.3 : 1 }}
+              style={({ pressed }) => [
+                p.pagerBtn,
+                pressed && { backgroundColor: colors.hover },
+                { opacity: index === 0 ? 0.3 : 1 }
+              ]}
               accessibilityLabel="Aprovação anterior"
             >
-              <Ionicons name="chevron-back" size={16} color={colors.muted} />
+              <Ionicons name="chevron-back" size={18} color={colors.subtle} />
             </Pressable>
             <Text style={p.pagerText} testID="approval-pager">
               {index + 1} de {approvals.length}
@@ -244,10 +226,14 @@ export function ApprovalPanel({
               hitSlop={8}
               disabled={index === approvals.length - 1}
               onPress={() => go(index + 1)}
-              style={{ opacity: index === approvals.length - 1 ? 0.3 : 1 }}
+              style={({ pressed }) => [
+                p.pagerBtn,
+                pressed && { backgroundColor: colors.hover },
+                { opacity: index === approvals.length - 1 ? 0.3 : 1 }
+              ]}
               accessibilityLabel="Próxima aprovação"
             >
-              <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+              <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
             </Pressable>
           </View>
         ) : null}
@@ -298,13 +284,15 @@ function argsText(r: ApprovalRequest): string {
 }
 
 function Notes({ request }: { request: ApprovalRequest }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   return (
     <>
       {request.protectedPath ? (
         <View style={[p.row, { alignItems: 'flex-start' }]} testID="approval-protected">
           <Ionicons
             name="lock-closed-outline"
-            size={13}
+            size={14}
             color={colors.warning}
             style={{ marginTop: 2 }}
           />
@@ -333,6 +321,7 @@ function SimplePrompt({
   who: string
   onDecide: (r: ApprovalRequest, d: 'allow' | 'deny') => Promise<boolean>
 }) {
+  const p = useStyles()
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null)
   const [full, setFull] = useState(false)
   const label = toolLabel(request.toolName)
@@ -405,6 +394,8 @@ function LocationPrompt({
   who: string
   onDecide: (r: ApprovalRequest, d: 'allow' | 'deny') => Promise<boolean>
 }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const [busy, setBusy] = useState<'allow' | 'deny' | 'always' | null>(null)
   const prefs = useLocationPrefs()
   const args =
@@ -439,7 +430,7 @@ function LocationPrompt({
           {text.title}
         </Text>
       </View>
-      <Text style={[p.note, { flex: 0, fontSize: 13 }]} testID="approval-location-detail">
+      <Text style={[p.note, { flex: 0 }]} testID="approval-location-detail">
         {text.detail}
       </Text>
       {sum ? (
@@ -501,6 +492,8 @@ function ListsPrompt({
     items?: ApprovalItemDecision[]
   ) => Promise<boolean>
 }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const check = request.check!
   const item = check.item as 'commands' | 'processes' | 'pages'
   const items = check.items
@@ -567,12 +560,11 @@ function ListsPrompt({
                   style={[
                     p.sub,
                     indent,
-                    it.verdict === 'allow'
-                      ? { borderColor: 'rgba(74,222,128,0.22)' }
+                    // decidido: o fundo suave do tom (sem anel — nada de moldura na moldura)
+                    it.verdict === 'allow' || c?.allow
+                      ? { backgroundColor: colors.successSoft }
                       : c
-                        ? {
-                            borderColor: c.allow ? 'rgba(74,222,128,0.3)' : 'rgba(248,113,113,0.35)'
-                          }
+                        ? { backgroundColor: colors.dangerSoft }
                         : null
                   ]}
                 >
@@ -632,6 +624,7 @@ function ListsPrompt({
                       <Btn
                         label="Não"
                         variant="secondary"
+                        size="sm"
                         flex
                         disabled={busy}
                         onPress={() => decide(index, { allow: false })}
@@ -640,6 +633,7 @@ function ListsPrompt({
                       <Btn
                         label="Sim"
                         variant="primary"
+                        size="sm"
                         flex
                         disabled={busy}
                         onPress={() => decide(index, { allow: true })}
@@ -649,11 +643,15 @@ function ListsPrompt({
                         hitSlop={6}
                         disabled={busy}
                         onPress={() => setMenu(index)}
-                        style={p.more}
+                        style={({ pressed }) => [
+                          p.more,
+                          pressed && { backgroundColor: colors.active },
+                          busy && { opacity: 0.42 }
+                        ]}
                         accessibilityLabel="Mais opções (listas)"
                         testID={`approval-sub-more-${index}`}
                       >
-                        <Ionicons name="ellipsis-horizontal" size={18} color={colors.muted} />
+                        <Ionicons name="ellipsis-horizontal" size={18} color={colors.fg} />
                       </Pressable>
                     </View>
                   )}
@@ -720,7 +718,7 @@ function ListsPrompt({
             <Btn
               label="Não + blacklist"
               icon="ban-outline"
-              variant="danger"
+              variant="dangerGhost"
               disabled={!items[menu].suggestion}
               onPress={() => {
                 setPattern(items[menu].suggestion)
@@ -757,7 +755,7 @@ function ListsPrompt({
           autoFocus
           autoCapitalize="none"
           autoCorrect={false}
-          style={p.input}
+          style={[p.input, p.inputMono]}
           placeholderTextColor={colors.faint}
         />
       </Sheet>
@@ -858,6 +856,7 @@ const LUCIDE: Record<string, IconName> = {
 }
 
 function StoreImage({ url, size, style }: { url: string; size?: number; style?: object }) {
+  const { colors } = useTheme()
   const file = parseAttachmentUrl(url)
   const a = useAttachment(file, true)
   if (!a.uri)
@@ -881,12 +880,13 @@ function StoreImage({ url, size, style }: { url: string; size?: number; style?: 
 }
 
 function OptionIcon({ icon }: { icon?: AskUserIcon }) {
+  const { colors } = useTheme()
   if (!icon) return null
   if (icon.kind === 'lucide') {
     const n = LUCIDE[icon.name]
-    return n ? <Ionicons name={n} size={19} color={colors.accentStrong} /> : null
+    return n ? <Ionicons name={n} size={20} color={colors.subtle} /> : null
   }
-  if (icon.kind === 'text') return <Text style={{ fontSize: 17 }}>{icon.text}</Text>
+  if (icon.kind === 'text') return <Text style={{ fontSize: 18 }}>{icon.text}</Text>
   return <StoreImage url={icon.url} size={22} style={{ borderRadius: 4 }} />
 }
 
@@ -906,6 +906,8 @@ export function QuestionPanel({
   onAnswer: (answers: QuestionAnswer[]) => Promise<boolean>
   onCancel: () => Promise<boolean>
 }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const qs = request.questions
   const [step, setStep] = useState(0)
   const [drafts, setDrafts] = useState<QDraft[]>(() =>
@@ -951,17 +953,18 @@ export function QuestionPanel({
     setSending('cancel')
     if (!(await onCancel())) setSending(null)
   }
+  // rádio / caixa de 20 (DESIGN §6 "Pergunta do agente")
   const box = (checked: boolean) => (
     <View
       style={[
         p.box,
-        q.multiple ? { borderRadius: 5 } : { borderRadius: 9 },
+        q.multiple ? { borderRadius: 6 } : { borderRadius: 10 },
         checked && { backgroundColor: colors.accent, borderColor: colors.accent }
       ]}
     >
       {checked ? (
         q.multiple ? (
-          <Ionicons name="checkmark" size={12} color="#fff" />
+          <Ionicons name="checkmark" size={14} color={colors.onAccent} />
         ) : (
           <View style={p.dotIn} />
         )
@@ -969,7 +972,7 @@ export function QuestionPanel({
     </View>
   )
   return (
-    <View style={[p.card, p.cardAccent]} testID="question-panel">
+    <View style={p.card} testID="question-panel">
       <View style={p.row}>
         <Text style={[p.kicker, { color: colors.accentStrong }]}>Pergunta do agente</Text>
         {qs.length > 1 ? (
@@ -990,9 +993,9 @@ export function QuestionPanel({
           {sending === 'cancel' ? (
             <ActivityIndicator size={12} color={colors.subtle} />
           ) : (
-            <Ionicons name="close" size={14} color={colors.subtle} />
+            <Ionicons name="close" size={16} color={colors.subtle} />
           )}
-          <Text style={p.meta}>Cancelar</Text>
+          <Text style={p.cancelText}>Cancelar</Text>
         </Pressable>
       </View>
       <Text style={p.qTitle}>{q.title}</Text>
@@ -1002,7 +1005,7 @@ export function QuestionPanel({
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
       >
-        <View style={{ gap: 6 }}>
+        <View style={{ gap: 2 }}>
           {q.options.map((o: AskUserOption, i) => {
             const checked = d.selected.includes(i)
             return (
@@ -1012,7 +1015,10 @@ export function QuestionPanel({
                 accessibilityRole={q.multiple ? 'checkbox' : 'radio'}
                 accessibilityState={{ checked }}
                 testID={`ask-option-${i}`}
-                style={[p.option, checked && p.optionOn]}
+                style={({ pressed }) => [
+                  p.option,
+                  checked ? p.optionOn : pressed && { backgroundColor: colors.hover }
+                ]}
               >
                 {box(checked)}
                 <OptionIcon icon={o.icon} />
@@ -1049,15 +1055,15 @@ export function QuestionPanel({
             accessibilityRole={q.multiple ? 'checkbox' : 'radio'}
             accessibilityState={{ checked: d.otherOn }}
             testID="ask-other"
-            style={[
+            style={({ pressed }) => [
               p.option,
-              d.otherOn && p.optionOn,
+              d.otherOn ? p.optionOn : pressed && { backgroundColor: colors.hover },
               { flexDirection: 'column', alignItems: 'stretch' }
             ]}
           >
-            <View style={[p.row, { gap: 10 }]}>
+            <View style={[p.row, { gap: spacing.md }]}>
               {box(d.otherOn)}
-              <Ionicons name="create-outline" size={18} color={colors.subtle} />
+              <Ionicons name="create-outline" size={20} color={colors.subtle} />
               <Text style={[p.optTitle, { flex: 1 }]}>Outro</Text>
             </View>
             {d.otherOn ? (
@@ -1069,7 +1075,7 @@ export function QuestionPanel({
                 placeholderTextColor={colors.faint}
                 multiline
                 autoFocus
-                style={[p.input, { marginTop: 8, minHeight: 60 }]}
+                style={[p.input, p.inputInCard, { marginTop: spacing.sm, minHeight: 64 }]}
               />
             ) : null}
           </Pressable>
@@ -1141,21 +1147,23 @@ export function RetryPanel({
   request: RetryRequest
   onDecide: (action: 'retry' | 'cancel') => Promise<boolean>
 }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const [busy, setBusy] = useState<'retry' | 'cancel' | null>(null)
   const go = async (a: 'retry' | 'cancel') => {
     setBusy(a)
     if (!(await onDecide(a))) setBusy(null)
   }
   return (
-    <View style={[p.card, p.cardWarn]} testID="retry-panel">
-      <View style={[p.row, { alignItems: 'flex-start', gap: 10 }]}>
+    <View style={p.card} testID="retry-panel">
+      <View style={[p.row, { alignItems: 'flex-start', gap: spacing.md }]}>
         <Ionicons
           name="cloud-offline-outline"
-          size={18}
+          size={20}
           color={colors.warning}
           style={{ marginTop: 1 }}
         />
-        <View style={{ flex: 1, gap: 4 }}>
+        <View style={{ flex: 1, gap: 6 }}>
           <Text style={p.qTitle}>Falha de conexão com o provedor</Text>
           <Text style={p.preText} numberOfLines={3} testID="retry-error">
             {request.error}
@@ -1192,7 +1200,10 @@ export function RetryPanel({
   )
 }
 
-/** Faixa genérica acima do composer (subagentes, aviso, etc.). */
+/**
+ * Faixa genérica acima do composer (subagentes, aviso, etc.): card `surface` raio 16 sem anel; aviso
+ * e erro = alerta (fundo suave do tom, sem borda — DESIGN §5 `Banner`).
+ */
 export function Strip({
   icon,
   tone = 'muted',
@@ -1206,6 +1217,8 @@ export function Strip({
   action?: ReactNode
   testID?: string
 }) {
+  const p = useStyles()
+  const { colors } = useTheme()
   const c =
     tone === 'warning'
       ? colors.warning
@@ -1214,10 +1227,23 @@ export function Strip({
         : tone === 'accent'
           ? colors.accentStrong
           : colors.subtle
+  const alert = tone === 'warning' || tone === 'danger'
   return (
-    <View style={p.strip} testID={testID}>
-      <Ionicons name={icon} size={14} color={c} />
-      <Text style={[p.stripText, { color: tone === 'muted' ? colors.muted : c }]} numberOfLines={2}>
+    <View
+      style={[
+        p.strip,
+        alert && {
+          backgroundColor: tone === 'danger' ? colors.dangerSoft : colors.warningSoft,
+          borderRadius: radius.md
+        }
+      ]}
+      testID={testID}
+    >
+      <Ionicons name={icon} size={alert ? 18 : 16} color={c} />
+      <Text
+        style={[p.stripText, { color: tone === 'muted' ? colors.muted : colors.fg }]}
+        numberOfLines={2}
+      >
         {children}
       </Text>
       {action}
@@ -1225,139 +1251,146 @@ export function Strip({
   )
 }
 
-const p = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+const useStyles = makeStyles((c) => ({
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // card da pilha acima do composer: `surface` raio 16 sem anel (pergunta, falha de conexão)
   card: {
-    marginHorizontal: 10,
-    marginBottom: 8,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: 12,
-    gap: 8,
-    backgroundColor: colors.elevated
+    padding: spacing.lg,
+    gap: 10,
+    backgroundColor: c.surface
   },
-  cardWarn: { borderColor: 'rgba(245,181,68,0.32)', backgroundColor: '#1a1712' },
-  cardAccent: { borderColor: colors.accentBorder, backgroundColor: '#16131f' },
-  kicker: { color: colors.warning, fontSize: 12, fontWeight: '600', flexShrink: 1 },
-  pager: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
-  pagerText: { color: colors.subtle, fontSize: 12, fontVariant: ['tabular-nums'] },
-  link: { color: colors.accentStrong, fontSize: 12.5, fontWeight: '500' },
-  question: { color: colors.fg, fontSize: 15, lineHeight: 21, fontWeight: '500' },
-  meta: { color: colors.subtle, fontSize: 11.5 },
-  mono: { fontFamily: font.mono, color: colors.codeInline },
-  pre: {
-    borderRadius: 10,
-    backgroundColor: colors.codeBg,
+  // o que PEDE algo (aprovação): moldura de aviso — aviso 8% sobre a superfície + anel 30%
+  cardWarn: {
+    backgroundColor: mixHex(c.surface, c.warning, 8),
     borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 8
+    borderColor: alpha(c.warning, 30)
   },
-  preText: { color: colors.fg, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
-  note: { flex: 1, color: colors.muted, fontSize: 12, lineHeight: 17 },
-  hint: { color: colors.faint, fontSize: 11.5, lineHeight: 16 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 },
-  btn: {
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
+  kicker: { color: c.warning, fontSize: 13, fontWeight: '500', flexShrink: 1 },
+  pager: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 'auto' },
+  pagerBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7
+    justifyContent: 'center'
   },
-  btnText: { fontSize: 14.5, fontWeight: '600' },
+  pagerText: { color: c.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
+  link: { color: c.accentStrong, fontSize: 14, fontWeight: '500' },
+  question: { color: c.fg, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  meta: { color: c.subtle, fontSize: 12 },
+  cancelText: { color: c.subtle, fontSize: 13 },
+  mono: { fontFamily: font.mono, color: c.codeInline },
+  // argumentos: bloco `control` raio 12 sem borda (DESIGN §6)
+  pre: {
+    borderRadius: radius.md,
+    backgroundColor: c.control,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10
+  },
+  preText: { color: c.fg, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
+  note: { flex: 1, color: c.muted, fontSize: 13, lineHeight: 18 },
+  hint: { color: c.subtle, fontSize: 12, lineHeight: 17 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 2 },
+  // veredito do Smart-Approve: bloco de um tom só, sem borda
   smart: {
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    padding: 9,
-    gap: 3
+    borderRadius: radius.md,
+    backgroundColor: c.hover,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    gap: 4
   },
-  smartHead: { fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
-  smartMeta: { color: colors.faint, fontSize: 11, fontFamily: font.mono },
-  smartReason: { color: colors.muted, fontSize: 12.5, lineHeight: 18 },
-  tag: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: colors.hover },
-  tagText: { color: colors.muted, fontSize: 10.5 },
-  group: { color: colors.subtle, fontSize: 11, fontWeight: '500' },
+  smartHead: { fontSize: 13, fontWeight: '500', flexShrink: 1 },
+  smartMeta: { color: c.subtle, fontSize: 12, fontFamily: font.mono },
+  smartReason: { color: c.muted, fontSize: 13, lineHeight: 18 },
+  tag: {
+    height: 22,
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: c.hover
+  },
+  tagText: { color: c.muted, fontSize: 12, fontWeight: '500' },
+  group: { color: c.subtle, fontSize: 12, fontWeight: '500' },
+  // sub-comando (modo Listas): bloco `hover` raio 12; decidido = fundo suave do tom
   sub: {
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    padding: 9,
-    gap: 6
+    borderRadius: radius.md,
+    backgroundColor: c.hover,
+    padding: 10,
+    gap: spacing.sm
   },
-  subCode: { color: colors.fg, fontFamily: font.mono, fontSize: 12.5 },
-  subActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  subCode: { color: c.fg, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
+  subActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   more: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: c.hover,
     alignItems: 'center',
     justifyContent: 'center'
   },
   script: {
-    color: colors.muted,
+    color: c.muted,
     fontFamily: font.mono,
-    fontSize: 11,
-    backgroundColor: colors.codeBg,
-    padding: 6,
-    borderRadius: 6
+    fontSize: 12,
+    lineHeight: 17,
+    backgroundColor: c.control,
+    padding: spacing.sm,
+    borderRadius: radius.sm
   },
-  ok: { color: colors.success, fontSize: 12 },
+  ok: { color: c.success, fontSize: 13 },
+  // campo (= TextField): `control`, raio 12, borda 1 `borderStrong`, texto 16
   input: {
-    color: colors.fg,
-    fontSize: 15,
+    color: c.fg,
+    fontSize: 16,
+    minHeight: 48,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: colors.bg
+    borderColor: c.borderStrong,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    backgroundColor: c.control
   },
-  qTitle: { color: colors.fg, fontSize: 15.5, fontWeight: '600', lineHeight: 21 },
-  qDesc: { color: colors.muted, fontSize: 13, lineHeight: 19 },
+  inputMono: { fontFamily: font.mono, fontSize: 14 },
+  // campo dentro do card: só o tom (o card já é a moldura)
+  inputInCard: {
+    borderColor: 'transparent',
+    backgroundColor: c.hover,
+    textAlignVertical: 'top'
+  },
+  qTitle: { color: c.fg, fontSize: 16, fontWeight: '600', lineHeight: 22 },
+  qDesc: { color: c.muted, fontSize: 14, lineHeight: 20 },
+  // opção da pergunta: linha sem borda (título 16 + descrição 14), marcada `accentSoft`
   option: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(0,0,0,0.2)',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
+    gap: spacing.md,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
     minHeight: 48
   },
-  optionOn: { borderColor: 'rgba(139,92,246,0.6)', backgroundColor: 'rgba(139,92,246,0.12)' },
-  optTitle: { color: colors.fg, fontSize: 14.5, lineHeight: 20 },
-  optDesc: { color: colors.subtle, fontSize: 12.5, lineHeight: 17, marginTop: 1 },
+  optionOn: { backgroundColor: c.accentSoft },
+  optTitle: { color: c.fg, fontSize: 16, lineHeight: 22 },
+  optDesc: { color: c.subtle, fontSize: 14, lineHeight: 19, marginTop: 1 },
   box: {
-    width: 18,
-    height: 18,
+    width: 20,
+    height: 20,
     borderWidth: 1.5,
-    borderColor: colors.borderStrong,
+    borderColor: c.borderStrong,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  dotIn: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
+  dotIn: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.onAccent },
   strip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 10,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: 44,
+    borderRadius: radius.lg,
+    backgroundColor: c.surface
   },
-  stripText: { flex: 1, fontSize: 12.5, lineHeight: 17 }
-})
+  stripText: { flex: 1, fontSize: 14, lineHeight: 20 }
+}))

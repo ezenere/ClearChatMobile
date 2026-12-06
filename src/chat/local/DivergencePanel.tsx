@@ -3,7 +3,8 @@
 // ("Versão deste celular" · "Versão online") e a escolha "Manter esta" pede a confirmação
 // obrigatória — a outra versão é apagada de verdade, em todos os dispositivos.
 import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { Pressable, Text, View } from 'react-native'
 import { describeError } from '@/account/errors'
 import type { ChatState } from '@/data/types'
 import { hostStack } from '@/host/native'
@@ -12,7 +13,7 @@ import { divergedOf } from '@/remote/types'
 import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { useToast } from '@/ui/Toast'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 const when = (ms: number | null): string =>
   ms ? new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'
@@ -32,6 +33,8 @@ export function DivergencePanel({
   onShowOnline: (v: boolean) => void
   onDetails: (d: DivergenceDetails | null) => void
 }) {
+  const st = useStyles()
+  const { colors, scheme } = useTheme()
   const toast = useToast()
   const d = divergedOf(state)
   const [det, setDet] = useState<DivergenceDetails | null>(null)
@@ -65,7 +68,10 @@ export function DivergencePanel({
 
   return (
     <View style={st.panel} testID="divergence-self">
-      <Text style={st.title}>Este chat divergiu</Text>
+      <View style={st.head}>
+        <Ionicons name="git-compare-outline" size={18} color={colors.danger} />
+        <Text style={st.title}>Este chat divergiu</Text>
+      </View>
       <Text style={st.text}>
         Este celular continuou o chat sem conexão enquanto {other} gravou outra versão online. Nada
         deste chat sincroniza até você escolher qual versão fica.
@@ -80,7 +86,10 @@ export function DivergencePanel({
           <Pressable
             key={label}
             onPress={() => onShowOnline(online)}
-            style={[st.segBtn, showOnline === online && st.segOn]}
+            style={[
+              st.segBtn,
+              showOnline === online && (scheme === 'light' ? st.segOnLight : st.segOn)
+            ]}
             testID={online ? 'divergence-view-online' : 'divergence-view-local'}
           >
             <Text style={[st.segText, showOnline === online && { color: colors.fg }]}>{label}</Text>
@@ -142,30 +151,43 @@ export function DivergencePanel({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // card da pilha acima do composer: `surface` raio 16 sem anel; o perigo fica no título
   panel: {
-    marginHorizontal: 10,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: `${colors.danger}55`,
-    backgroundColor: colors.elevated,
-    padding: 14,
-    gap: 10
+    backgroundColor: c.surface,
+    padding: spacing.lg,
+    gap: spacing.md
   },
-  title: { color: colors.danger, fontSize: 14.5, fontWeight: '600' },
-  text: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  seg: { flexDirection: 'row', gap: 8 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  title: { flex: 1, color: c.danger, fontSize: 15, fontWeight: '600' },
+  text: { color: c.muted, fontSize: 14, lineHeight: 20 },
+  // segmentado (DESIGN §5): trilho `hover` raio 12 padding 3; selecionado `active` + `fg`
+  seg: {
+    flexDirection: 'row',
+    gap: 3,
+    padding: 3,
+    borderRadius: radius.md,
+    backgroundColor: c.hover
+  },
   segBtn: {
     flex: 1,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 8,
+    borderRadius: 9,
+    paddingVertical: 6,
     paddingHorizontal: 10,
-    gap: 2
+    gap: 2,
+    alignItems: 'center'
   },
-  segOn: { backgroundColor: colors.active, borderColor: colors.borderStrong },
-  segText: { color: colors.subtle, fontSize: 13, fontWeight: '500' },
-  segSub: { color: colors.faint, fontSize: 11.5 },
-  row: { flexDirection: 'row', gap: 8 }
-})
+  segOn: { backgroundColor: c.active },
+  segOnLight: {
+    backgroundColor: c.surface,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1
+  },
+  segText: { color: c.muted, fontSize: 14, fontWeight: '500' },
+  segSub: { color: c.subtle, fontSize: 12 },
+  row: { flexDirection: 'row', gap: spacing.sm }
+}))

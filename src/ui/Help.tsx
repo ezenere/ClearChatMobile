@@ -3,15 +3,17 @@
 // (?) — `HelpButton`, que abre uma folha pequena (o celular não tem hover); fato curto da seleção
 // atual (capacidade, transporte, idioma, disponibilidade) vira `Chip` neutro, com o detalhe numa folha
 // ao tocar. O estado que pede ação mora no próprio botão (Button variant="warning").
+// Visual: DESIGN.md §5 — (?) 18 `faint`; Chip = pílula de 24, fundo suave do tom, 12/500, sem borda.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { IconName } from './Button'
 import { Sheet } from './Sheet'
-import { colors, radius } from './theme'
+import { makeStyles, radius, useTheme, type Colors } from './theme'
 
 /** Corpo de uma folha de ajuda: texto (parágrafos separados por linha em branco) ou nós. */
 function HelpBody({ children }: { children: ReactNode }) {
+  const st = useStyles()
   if (typeof children !== 'string') return <View style={st.body}>{children}</View>
   return (
     <View style={st.body}>
@@ -29,13 +31,14 @@ export function HelpButton({
   title,
   children,
   testID,
-  size = 17
+  size = 18
 }: {
   title: string
   children: ReactNode
   testID?: string
   size?: number
 }) {
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -45,9 +48,14 @@ export function HelpButton({
         accessibilityRole="button"
         accessibilityLabel={`Ajuda: ${title}`}
         testID={testID}
-        style={({ pressed }) => [st.help, pressed && { opacity: 0.6 }]}
+        style={({ pressed }) => [fixed.help, pressed && { opacity: 0.6 }]}
       >
-        <Ionicons name="help-circle-outline" size={size} color={colors.subtle} />
+        {/* ao lado de um título: `faint` (decoração); no cabeçalho (20+), ícone secundário `subtle` */}
+        <Ionicons
+          name="help-circle-outline"
+          size={size}
+          color={size >= 20 ? colors.subtle : colors.faint}
+        />
       </Pressable>
       <Sheet
         visible={open}
@@ -63,12 +71,15 @@ export function HelpButton({
 
 export type ChipTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
-const TONES: Record<ChipTone, { fg: string; bg: string; border: string }> = {
-  neutral: { fg: colors.muted, bg: 'rgba(255,255,255,0.04)', border: colors.border },
-  accent: { fg: colors.accentStrong, bg: colors.accentSoft, border: colors.accentBorder },
-  success: { fg: colors.success, bg: colors.successSoft, border: 'rgba(74, 222, 128, 0.3)' },
-  warning: { fg: colors.warning, bg: colors.warningSoft, border: 'rgba(245, 181, 68, 0.32)' },
-  danger: { fg: colors.danger, bg: colors.dangerSoft, border: 'rgba(248, 113, 113, 0.32)' }
+/** Cores de cada tom do chip (texto/ícone e fundo suave) — função das cores do tema atual. */
+function chipTones(c: Colors): Record<ChipTone, { fg: string; bg: string }> {
+  return {
+    neutral: { fg: c.muted, bg: c.hover },
+    accent: { fg: c.accentStrong, bg: c.accentSoft },
+    success: { fg: c.success, bg: c.successSoft },
+    warning: { fg: c.warning, bg: c.warningSoft },
+    danger: { fg: c.danger, bg: c.dangerSoft }
+  }
 }
 
 /**
@@ -88,17 +99,19 @@ export function Chip({
   icon?: IconName
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
-  const c = TONES[tone]
+  const c = chipTones(colors)[tone]
   const body = (
     <>
-      {icon ? <Ionicons name={icon} size={11} color={c.fg} /> : null}
+      {icon ? <Ionicons name={icon} size={12} color={c.fg} /> : null}
       <Text style={[st.chipText, { color: c.fg }]} numberOfLines={1}>
         {label}
       </Text>
     </>
   )
-  const style = [st.chip, { backgroundColor: c.bg, borderColor: c.border }]
+  const style = [st.chip, { backgroundColor: c.bg }]
   if (!detail)
     return (
       <View style={style} testID={testID} accessibilityLabel={label}>
@@ -131,24 +144,26 @@ export function Chip({
 
 /** Linha de chips (quebra de linha quando não cabem). */
 export function Chips({ children }: { children: ReactNode }) {
-  return <View style={st.chips}>{children}</View>
+  return <View style={fixed.chips}>{children}</View>
 }
 
-const st = StyleSheet.create({
+const fixed = StyleSheet.create({
   help: { padding: 1 },
-  body: { gap: 10, paddingHorizontal: 10, paddingBottom: 10 },
-  text: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }
+})
+
+const useStyles = makeStyles((c) => ({
+  body: { gap: 12, paddingHorizontal: 8, paddingBottom: 8 },
+  text: { color: c.muted, fontSize: 15, lineHeight: 22 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     alignSelf: 'flex-start',
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    height: 24,
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
     maxWidth: 260
   },
-  chipText: { fontSize: 11.5, fontWeight: '500' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }
-})
+  chipText: { fontSize: 12, fontWeight: '500' }
+}))

@@ -4,7 +4,8 @@
 // consultando. Usado na folha "Memória…" do chat e no editor de personas — é a persona (a
 // "Padrão" nos chats novos) que define quais coleções vêm ativas.
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Fragment } from 'react'
+import { Pressable, Text, View } from 'react-native'
 import {
   MEMORY_CATEGORIES,
   MEMORY_CATEGORY_HINTS,
@@ -19,9 +20,10 @@ import {
   toggleCategory,
   toggleCollection
 } from '@vendor/renderer/memory'
-import { ToggleRow } from '@/ui/Card'
+import { Card, ToggleRow } from '@/ui/Card'
 import { HelpButton } from '@/ui/Help'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
+import { GroupDivider, GroupRow } from './config/common'
 
 /** Partes do editor (as telas de configuração em árvore mostram cada uma no seu lugar). */
 export type MemoryEditorPart = 'enabled' | 'collections' | 'extraction' | 'subagents'
@@ -41,6 +43,8 @@ export function MemoryConfigEditor({
   /** O que mostrar (padrão: tudo). */
   show?: readonly MemoryEditorPart[]
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const has = (p: MemoryEditorPart) => show.includes(p)
   const counts: Record<string, number> = Object.fromEntries(cols.map((c) => [c.id, c.count ?? 0]))
 
@@ -101,40 +105,49 @@ export function MemoryConfigEditor({
                 </Text>
               </Pressable>
             </View>
-            {list.map((c) => {
-              const active = cfg.collections.includes(c.id)
-              const writes = cfg.writeTo[cat] === c.id
-              return (
-                <View key={c.id} style={[st.row, (!cfg.enabled || !catOn) && st.dim]}>
-                  <View style={{ flex: 1 }}>
-                    <ToggleRow
-                      title={`${c.name} (${counts[c.id] ?? 0})`}
-                      value={active}
-                      onChange={(v) => toggleCol(c, v)}
-                      testID={`memory-col-${c.id}`}
-                    />
-                  </View>
-                  <Pressable
-                    onPress={() => setWrite(c)}
-                    style={[st.pill, writes && st.pillOn]}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: writes }}
-                    accessibilityLabel={`Gravar em ${c.name}`}
-                    testID={`memory-write-${c.id}`}
-                    hitSlop={6}
-                  >
-                    <Ionicons
-                      name={writes ? 'create' : 'create-outline'}
-                      size={13}
-                      color={writes ? colors.onAccent : colors.subtle}
-                    />
-                    <Text style={[st.pillText, writes && { color: colors.onAccent }]}>
-                      {writes ? 'grava aqui' : 'só leitura'}
-                    </Text>
-                  </Pressable>
-                </View>
-              )
-            })}
+            <Card padded={false}>
+              {list.map((c, i) => {
+                const active = cfg.collections.includes(c.id)
+                const writes = cfg.writeTo[cat] === c.id
+                return (
+                  <Fragment key={c.id}>
+                    {i ? <GroupDivider /> : null}
+                    <GroupRow style={[st.row, (!cfg.enabled || !catOn) && st.dim]}>
+                      <View style={{ flex: 1 }}>
+                        <ToggleRow
+                          title={`${c.name} (${counts[c.id] ?? 0})`}
+                          value={active}
+                          onChange={(v) => toggleCol(c, v)}
+                          testID={`memory-col-${c.id}`}
+                        />
+                      </View>
+                      <Pressable
+                        onPress={() => setWrite(c)}
+                        style={({ pressed }) => [
+                          st.pill,
+                          writes && st.pillOn,
+                          pressed && { opacity: 0.7 }
+                        ]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: writes }}
+                        accessibilityLabel={`Gravar em ${c.name}`}
+                        testID={`memory-write-${c.id}`}
+                        hitSlop={6}
+                      >
+                        <Ionicons
+                          name={writes ? 'create' : 'create-outline'}
+                          size={14}
+                          color={writes ? colors.accentStrong : colors.subtle}
+                        />
+                        <Text style={[st.pillText, writes && { color: colors.accentStrong }]}>
+                          {writes ? 'grava aqui' : 'só leitura'}
+                        </Text>
+                      </Pressable>
+                    </GroupRow>
+                  </Fragment>
+                )
+              })}
+            </Card>
           </View>
         )
       })}
@@ -160,25 +173,26 @@ export function MemoryConfigEditor({
   )
 }
 
-const st = StyleSheet.create({
-  body: { gap: 4 },
-  empty: { color: colors.muted, fontSize: 13, lineHeight: 19, padding: 10 },
-  group: { paddingHorizontal: 10, paddingTop: 10, gap: 4 },
-  catRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cat: { color: colors.fg, fontSize: 13.5, fontWeight: '600' },
-  catToggle: { color: colors.accentStrong, fontSize: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+const useStyles = makeStyles((c) => ({
+  body: { gap: spacing.sm },
+  empty: { color: c.muted, fontSize: 14, lineHeight: 20, padding: 10 },
+  // cada categoria: o rótulo (caixa normal) e um grupo com uma linha por coleção
+  group: { gap: spacing.sm, marginTop: spacing.xs },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 4, minHeight: 28 },
+  cat: { color: c.subtle, fontSize: 13, fontWeight: '500' },
+  catToggle: { color: c.accentStrong, fontSize: 13, fontWeight: '500' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   dim: { opacity: 0.45 },
+  // "grava aqui" / "só leitura": pílula sem borda (marcada = `accentSoft`)
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    height: 28,
+    paddingHorizontal: 10,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border
+    backgroundColor: c.hover
   },
-  pillOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  pillText: { color: colors.subtle, fontSize: 12 }
-})
+  pillOn: { backgroundColor: c.accentSoft },
+  pillText: { color: c.subtle, fontSize: 12, fontWeight: '500' }
+}))

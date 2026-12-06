@@ -2,13 +2,13 @@
 // exige a confirmação explícita ("guardei" + os 4 últimos caracteres) antes de seguir (§3.5).
 import * as Clipboard from 'expo-clipboard'
 import { useState } from 'react'
-import { Share, StyleSheet, Text, View } from 'react-native'
+import { Share, Text, View } from 'react-native'
 import { normalizeRecoveryInput } from '@/crypto'
 import { Button } from './Button'
 import { Banner, Card, ToggleRow } from './Card'
 import { TextField } from './TextField'
 import { useToast } from './Toast'
-import { colors, font, radius, spacing } from './theme'
+import { font, makeStyles, radius, spacing } from './theme'
 
 export function RecoveryKeyPanel({
   recoveryKey,
@@ -28,6 +28,7 @@ export function RecoveryKeyPanel({
   busy?: boolean
 }) {
   const toast = useToast()
+  const styles = useStyles()
   const [saved, setSaved] = useState(false)
   const [last4, setLast4] = useState('')
   const groups = recoveryKey.split('-')
@@ -47,7 +48,7 @@ export function RecoveryKeyPanel({
 
   return (
     <View style={styles.wrap}>
-      <Card style={styles.keyCard} testID="recovery-key">
+      <Card testID="recovery-key">
         <Text style={styles.keyTitle}>Sua chave de recuperação</Text>
         <View style={styles.grid} accessibilityLabel={`Chave de recuperação: ${recoveryKey}`}>
           {groups.map((g, i) => (
@@ -114,31 +115,26 @@ export function RecoveryKeyPanel({
   )
 }
 
-const styles = StyleSheet.create({
+// DESIGN.md: a chave = bloco `surface` raio 16 sem borda, grupos em mono (o que o usuário copia)
+const useStyles = makeStyles((c) => ({
   wrap: { gap: spacing.lg },
-  keyCard: {
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.accentSoft
-  },
-  keyTitle: { color: colors.accentStrong, fontSize: 13.5, fontWeight: '600' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actions: { flexDirection: 'row', gap: spacing.sm },
+  action: { flex: 1 },
+  keyTitle: { color: c.subtle, fontSize: 13, fontWeight: '500' },
   group: {
     width: '31%',
     flexGrow: 1,
     paddingVertical: 10,
-    borderRadius: radius.sm + 2,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(11, 11, 15, 0.7)',
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
     alignItems: 'center'
   },
   groupText: {
-    color: colors.fg,
+    color: c.fg,
     fontFamily: font.mono,
     fontSize: 17,
     fontWeight: '600',
     letterSpacing: 1.5
-  },
-  actions: { flexDirection: 'row', gap: spacing.sm },
-  action: { flex: 1 }
-})
+  }
+}))

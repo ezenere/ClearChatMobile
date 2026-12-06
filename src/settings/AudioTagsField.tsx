@@ -5,12 +5,13 @@
 // entra no prompt da chamada com a voz da chamada interpretando tags (`supportsAudioTags`); sem
 // suporte as tags são tiradas da fala (nunca lidas em voz alta).
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { AUDIO_TAGS_PROMPT_MAX, DEFAULT_AUDIO_TAGS_PROMPT } from '@shared/audioTags'
 import { TextButton } from '@/ui/Button'
-import { Card, ToggleRow } from '@/ui/Card'
+import { ToggleRow } from '@/ui/Card'
 import { Chip, HelpButton } from '@/ui/Help'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
+import { Group } from './config/common'
 import { InheritChoice } from './InheritChoice'
 import { FieldLabel, Multiline } from './ui'
 
@@ -47,6 +48,7 @@ export function AudioTagsField({
   global?: boolean
   testID?: string
 }) {
+  const st = useStyles()
   const on = value ?? inherited
   const effective = prompt ?? inheritedPrompt
   const [draft, setDraft] = useState<string | null>(null)
@@ -60,7 +62,7 @@ export function AudioTagsField({
   return (
     <View style={{ gap: spacing.sm }} testID={testID}>
       {global ? (
-        <Card>
+        <Group>
           <ToggleRow
             title="Tags de voz"
             help={AUDIO_TAGS_HELP}
@@ -68,7 +70,7 @@ export function AudioTagsField({
             onChange={(v) => onChange(v)}
             testID={`${testID}-switch`}
           />
-        </Card>
+        </Group>
       ) : (
         <>
           <FieldLabel help={AUDIO_TAGS_HELP} testID={`${testID}-label`}>
@@ -135,8 +137,15 @@ export function AudioTagsField({
   )
 }
 
-const st = StyleSheet.create({
-  warn: { color: colors.warning, fontSize: 12.5, lineHeight: 17 },
-  promptHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 28 },
-  promptLabel: { color: colors.muted, fontSize: 13 }
-})
+const useStyles = makeStyles((c) => ({
+  warn: { color: c.warning, fontSize: 13, lineHeight: 18, marginLeft: 4 },
+  // rótulo do texto longo (= FieldLabel: 13/500 subtle)
+  promptHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 28,
+    marginTop: spacing.xs
+  },
+  promptLabel: { color: c.subtle, fontSize: 13, fontWeight: '500', marginLeft: 4 }
+}))

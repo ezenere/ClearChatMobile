@@ -121,7 +121,10 @@ const GROUPS = {
       'pathMentions.ts',
       // 1.14.0: conectores (servidores MCP) — registro, escolha por persona/chat com herança por
       // conector, nomes das tools, aprovação, formulário de elicitação (o celular não executa stdio)
-      'mcp.ts'
+      'mcp.ts',
+      // design system (2026-12-05): a paleta da Aparência (cores do tema, neutros, contraste) — o
+      // celular converte a paleta em cores do React Native em src/ui/theme.ts (local, não sincroniza)
+      'appearance.ts'
     ]
   },
   desktop: {

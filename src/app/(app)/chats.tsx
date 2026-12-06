@@ -5,23 +5,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { FlashList } from '@shopify/flash-list'
 import { useRouter } from 'expo-router'
-import { memo, useCallback, useState } from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native'
+import { memo, useCallback, useMemo, useState } from 'react'
+import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { describeError } from '@/account/errors'
 import { account } from '@/account/native'
 import { useSession } from '@/account/react'
 import { chatActions, hostStack } from '@/host/react'
 import { readAt, useSettingsVersion } from '@/settings/react'
-import { Button } from '@/ui/Button'
+import { Button, IconButton } from '@/ui/Button'
 import { chatTitle } from '@/data/decode'
 import { engine, useChatList, useNow, useSyncStatus } from '@/data/react'
 import type { ChatListItem } from '@/data/store'
@@ -39,11 +31,14 @@ import { useLiveGroups } from '@/live/react'
 import { store } from '@/data/native'
 import { Banner } from '@/ui/Card'
 import { ConfirmDialog } from '@/ui/Dialog'
+import { Chip } from '@/ui/Help'
+import { SearchField } from '@/ui/SearchField'
 import { useToast } from '@/ui/Toast'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 /** Trecho da busca com os termos (entre `[` `]` vindos do FTS) destacados. */
 function Snippet({ text }: { text: string }) {
+  const st = useStyles()
   const parts = text.split(/(\[[^\]]*\])/g)
   return (
     <Text style={st.preview} numberOfLines={2}>
@@ -78,6 +73,8 @@ const ChatRow = memo(function ChatRow({
   onOpen: (id: string) => void
   onLong: (item: ChatListItem) => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <Pressable
       testID={`chat-row-${item.id}`}
@@ -107,12 +104,15 @@ const ChatRow = memo(function ChatRow({
           <Text style={[st.preview, { color: colors.faint }]}>Sem mensagens</Text>
         )}
         {localOnly ? (
-          <View style={st.localOnly} testID="badge-local-only">
-            <Ionicons name="phone-portrait-outline" size={11} color={colors.subtle} />
-            <Text style={st.localOnlyText}>Só neste aparelho</Text>
+          <View style={st.badges}>
+            <Chip
+              label="Só neste aparelho"
+              icon="phone-portrait-outline"
+              testID="badge-local-only"
+            />
           </View>
         ) : state?.host ? (
-          <View style={{ marginTop: 3 }}>
+          <View style={st.badges}>
             <HostBadge state={state} selfId={account.getState().device?.id} />
           </View>
         ) : null}
@@ -124,6 +124,9 @@ const ChatRow = memo(function ChatRow({
 export default function Chats() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const st = useStyles()
+  const theme = useTheme()
+  const { colors } = theme
   const toast = useToast()
   const status = useSyncStatus()
   const local = useSession().phase === 'local'
@@ -183,6 +186,8 @@ export default function Chats() {
   /** Sem conta e sem provedor: o vazio é o começo do onboarding. */
   const needsProvider = local && !hasProvider
   const empty = !items.length && !loadingFirst && !shownLive.length
+  // as células redesenham na troca de tema (DESIGN.md §2.1)
+  const listExtra = useMemo(() => ({ states, v: theme.version }), [states, theme.version])
 
   return (
     <View style={[st.root, { paddingTop: insets.top }]} testID="screen-chats">
@@ -192,7 +197,7 @@ export default function Chats() {
           <Pressable
             onPress={() => router.push('/settings')}
             hitSlop={6}
-            style={st.localPill}
+            style={({ pressed }) => [st.localPill, pressed && { backgroundColor: colors.active }]}
             testID="local-indicator"
             accessibilityLabel="Sem conta: os dados ficam só neste celular"
           >
@@ -202,197 +207,191 @@ export default function Chats() {
         ) : (
           <SyncIndicator status={status} onPress={() => void engine.sync()} />
         )}
-        <Pressable
+        <IconButton
+          icon="settings-outline"
+          label="Configurações"
           onPress={() => router.push('/settings')}
           hitSlop={8}
-          style={st.iconBtn}
-          accessibilityLabel="Configurações"
           testID="open-account"
-        >
-          <Ionicons name="settings-outline" size={24} color={colors.muted} />
-        </Pressable>
-      </View>
-      <View style={st.search}>
-        <Ionicons name="search" size={17} color={colors.subtle} />
-        <TextInput
-          testID="chat-search"
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Buscar nos chats"
-          placeholderTextColor={colors.faint}
-          style={st.searchInput}
-          returnKeyType="search"
-          autoCorrect={false}
         />
-        {query ? (
-          <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Limpar busca">
-            <Ionicons name="close-circle" size={18} color={colors.subtle} />
-          </Pressable>
-        ) : null}
       </View>
-      {!local && status.phase === 'offline' && items.length ? (
-        <View style={st.banner}>
-          <Banner tone="warning">Sem conexão — mostrando o que está salvo neste aparelho.</Banner>
+      <View style={st.sheet}>
+        <View style={st.search}>
+          <SearchField
+            testID="chat-search"
+            value={query}
+            onChange={setQuery}
+            placeholder="Buscar nos chats"
+          />
         </View>
-      ) : null}
-      {!local && mergeKept > 0 && localOnly.size > 0 && !query ? (
-        <View style={st.banner}>
-          <Banner
-            tone="info"
-            testID="banner-local-only"
-            action={
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                <Button
-                  title="Salvar online"
-                  icon="cloud-upload-outline"
-                  variant="secondary"
-                  full={false}
-                  onPress={() => setSavingAll(true)}
-                  testID="banner-local-only-save"
-                />
-                <Button
-                  title="Agora não"
-                  variant="ghost"
-                  full={false}
-                  onPress={dismissMergeKept}
-                  testID="banner-local-only-dismiss"
-                />
-              </View>
-            }
-          >
-            {localOnly.size === 1
-              ? '1 chat continua só neste aparelho (não foi enviado ao entrar na conta).'
-              : `${localOnly.size} chats continuam só neste aparelho (não foram enviados ao entrar na conta).`}
-          </Banner>
-        </View>
-      ) : null}
-      {!local && status.phase === 'error' && status.error ? (
-        <View style={st.banner}>
-          <Banner tone="danger">{status.error}</Banner>
-        </View>
-      ) : null}
-      {loadingFirst ? (
-        <View style={st.center} testID="chats-loading">
-          <ActivityIndicator color={colors.accentStrong} size="large" />
-          <Text style={st.centerTitle}>Baixando suas conversas…</Text>
-          <Text style={st.centerText}>
-            {status.progress != null
-              ? `${Math.round(status.progress * 100)}% — decifrando neste aparelho`
-              : 'Os dados são decifrados aqui, no aparelho.'}
-          </Text>
-        </View>
-      ) : empty && local && !query ? (
-        <View style={st.center} testID={needsProvider ? 'chats-onboarding' : 'chats-empty'}>
-          <View style={st.emptyIcon}>
-            <Ionicons
-              name={needsProvider ? 'key-outline' : 'chatbubbles-outline'}
-              size={26}
-              color={colors.accentStrong}
-            />
+        {!local && status.phase === 'offline' && items.length ? (
+          <View style={st.banner}>
+            <Banner tone="warning">Sem conexão — mostrando o que está salvo neste aparelho.</Banner>
           </View>
-          <Text style={st.centerTitle}>
-            {needsProvider ? 'Comece por um provedor' : 'Nenhuma conversa ainda'}
-          </Text>
-          <Text style={st.centerText}>
-            {needsProvider
-              ? 'Cadastre um provedor de IA (OpenRouter, Anthropic ou compatível com a OpenAI) com a sua chave de API. A chave fica só neste celular.'
-              : 'Comece uma conversa: ela roda neste celular, direto com o seu provedor.'}
-          </Text>
-          <View style={st.emptyAction}>
-            {needsProvider ? (
-              <Button
-                title="Adicionar provedor"
-                icon="add"
-                onPress={() =>
-                  router.push({ pathname: '/settings/provider/[id]', params: { id: 'new' } })
-                }
-                testID="onboarding-add-provider"
+        ) : null}
+        {!local && mergeKept > 0 && localOnly.size > 0 && !query ? (
+          <View style={st.banner}>
+            <Banner
+              tone="info"
+              testID="banner-local-only"
+              action={
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  <Button
+                    title="Salvar online"
+                    icon="cloud-upload-outline"
+                    variant="secondary"
+                    full={false}
+                    onPress={() => setSavingAll(true)}
+                    testID="banner-local-only-save"
+                  />
+                  <Button
+                    title="Agora não"
+                    variant="ghost"
+                    full={false}
+                    onPress={dismissMergeKept}
+                    testID="banner-local-only-dismiss"
+                  />
+                </View>
+              }
+            >
+              {localOnly.size === 1
+                ? '1 chat continua só neste aparelho (não foi enviado ao entrar na conta).'
+                : `${localOnly.size} chats continuam só neste aparelho (não foram enviados ao entrar na conta).`}
+            </Banner>
+          </View>
+        ) : null}
+        {!local && status.phase === 'error' && status.error ? (
+          <View style={st.banner}>
+            <Banner tone="danger">{status.error}</Banner>
+          </View>
+        ) : null}
+        {loadingFirst ? (
+          <View style={st.center} testID="chats-loading">
+            <ActivityIndicator color={colors.accentStrong} size="large" />
+            <Text style={st.centerTitle}>Baixando suas conversas…</Text>
+            <Text style={st.centerText}>
+              {status.progress != null
+                ? `${Math.round(status.progress * 100)}% — decifrando neste aparelho`
+                : 'Os dados são decifrados aqui, no aparelho.'}
+            </Text>
+          </View>
+        ) : empty && local && !query ? (
+          <View style={st.center} testID={needsProvider ? 'chats-onboarding' : 'chats-empty'}>
+            <View style={st.emptyIcon}>
+              <Ionicons
+                name={needsProvider ? 'key-outline' : 'chatbubbles-outline'}
+                size={26}
+                color={colors.subtle}
               />
-            ) : (
-              <Button
-                title="Novo chat"
-                icon="chatbubble-ellipses-outline"
-                onPress={() => router.push('/new')}
-                testID="onboarding-new-chat"
+            </View>
+            <Text style={st.centerTitle}>
+              {needsProvider ? 'Comece por um provedor' : 'Nenhuma conversa ainda'}
+            </Text>
+            <Text style={st.centerText}>
+              {needsProvider
+                ? 'Cadastre um provedor de IA (OpenRouter, Anthropic ou compatível com a OpenAI) com a sua chave de API. A chave fica só neste celular.'
+                : 'Comece uma conversa: ela roda neste celular, direto com o seu provedor.'}
+            </Text>
+            <View style={st.emptyAction}>
+              {needsProvider ? (
+                <Button
+                  title="Adicionar provedor"
+                  icon="add"
+                  onPress={() =>
+                    router.push({ pathname: '/settings/provider/[id]', params: { id: 'new' } })
+                  }
+                  testID="onboarding-add-provider"
+                />
+              ) : (
+                <Button
+                  title="Novo chat"
+                  icon="chatbubble-ellipses-outline"
+                  onPress={() => router.push('/new')}
+                  testID="onboarding-new-chat"
+                />
+              )}
+            </View>
+          </View>
+        ) : empty ? (
+          <View style={st.center} testID="chats-empty">
+            <View style={st.emptyIcon}>
+              <Ionicons
+                name={
+                  query
+                    ? 'search-outline'
+                    : status.phase === 'offline'
+                      ? 'cloud-offline-outline'
+                      : 'chatbubbles-outline'
+                }
+                size={26}
+                color={colors.subtle}
+              />
+            </View>
+            <Text style={st.centerTitle}>
+              {query
+                ? 'Nada encontrado'
+                : status.phase === 'offline'
+                  ? 'Sem conexão'
+                  : 'Nenhuma conversa ainda'}
+            </Text>
+            <Text style={st.centerText}>
+              {query
+                ? `Nenhum chat com “${query}” no título ou nas mensagens.`
+                : status.phase === 'offline'
+                  ? 'Conecte-se para baixar suas conversas.'
+                  : 'As conversas do app desktop aparecem aqui assim que sincronizam — ou comece uma neste celular.'}
+            </Text>
+          </View>
+        ) : (
+          <FlashList
+            data={items}
+            keyExtractor={(c) => c.id}
+            extraData={listExtra}
+            ListHeaderComponent={
+              shownLive.length ? (
+                <LiveSection groups={shownLive} now={now} onOpen={openLive} />
+              ) : undefined
+            }
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+            refreshControl={
+              local ? undefined : (
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={() => void refresh()}
+                  tintColor={colors.accentStrong}
+                  colors={[colors.accent]}
+                  progressBackgroundColor={colors.elevated}
+                />
+              )
+            }
+            renderItem={({ item }) => (
+              <ChatRow
+                item={item}
+                state={states.get(item.id)}
+                icon={item.presetId ? (presets.get(item.presetId)?.icon ?? null) : null}
+                now={now}
+                localOnly={localOnly.has(item.id)}
+                onOpen={open}
+                onLong={onLong}
               />
             )}
-          </View>
-        </View>
-      ) : empty ? (
-        <View style={st.center} testID="chats-empty">
-          <View style={st.emptyIcon}>
-            <Ionicons
-              name={
-                query
-                  ? 'search-outline'
-                  : status.phase === 'offline'
-                    ? 'cloud-offline-outline'
-                    : 'chatbubbles-outline'
-              }
-              size={26}
-              color={colors.accentStrong}
-            />
-          </View>
-          <Text style={st.centerTitle}>
-            {query
-              ? 'Nada encontrado'
-              : status.phase === 'offline'
-                ? 'Sem conexão'
-                : 'Nenhuma conversa ainda'}
-          </Text>
-          <Text style={st.centerText}>
-            {query
-              ? `Nenhum chat com “${query}” no título ou nas mensagens.`
-              : status.phase === 'offline'
-                ? 'Conecte-se para baixar suas conversas.'
-                : 'As conversas do app desktop aparecem aqui assim que sincronizam — ou comece uma neste celular.'}
-          </Text>
-        </View>
-      ) : (
-        <FlashList
-          data={items}
-          keyExtractor={(c) => c.id}
-          extraData={states}
-          ListHeaderComponent={
-            shownLive.length ? (
-              <LiveSection groups={shownLive} now={now} onOpen={openLive} />
-            ) : undefined
-          }
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
-          refreshControl={
-            local ? undefined : (
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={() => void refresh()}
-                tintColor={colors.accentStrong}
-                colors={[colors.accent]}
-                progressBackgroundColor={colors.elevated}
-              />
-            )
-          }
-          renderItem={({ item }) => (
-            <ChatRow
-              item={item}
-              state={states.get(item.id)}
-              icon={item.presetId ? (presets.get(item.presetId)?.icon ?? null) : null}
-              now={now}
-              localOnly={localOnly.has(item.id)}
-              onOpen={open}
-              onLong={onLong}
-            />
-          )}
-        />
-      )}
+          />
+        )}
+      </View>
       {needsProvider ? null : (
         <Pressable
           onPress={() => router.push('/new')}
-          style={[st.fab, { bottom: insets.bottom + 20 }]}
+          style={({ pressed }) => [
+            st.fab,
+            { bottom: insets.bottom + spacing.lg },
+            pressed && { transform: [{ scale: 0.96 }] }
+          ]}
           accessibilityLabel="Novo chat"
           accessibilityRole="button"
           testID="fab-new-chat"
         >
-          <Ionicons name="create-outline" size={26} color={colors.onAccent} />
+          <Ionicons name="create-outline" size={24} color={colors.onAction} />
         </Pressable>
       )}
       {menu ? (
@@ -478,94 +477,99 @@ export default function Chats() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+// DESIGN.md §8: título grande na moldura; na folha, busca em pílula e linhas sem divisores
+const useStyles = makeStyles((c, t) => ({
+  root: { flex: 1, backgroundColor: c.frame },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 6
+    gap: spacing.sm,
+    paddingLeft: 20,
+    paddingRight: spacing.sm,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md
   },
-  h1: { flex: 1, color: colors.fg, fontSize: 28, fontWeight: '700' },
-  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  h1: { flex: 1, color: c.fg, fontSize: 30, lineHeight: 36, fontWeight: '700' },
+  sheet: {
+    flex: 1,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    overflow: 'hidden'
+  },
   search: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 16,
-    marginTop: 6,
-    marginBottom: 8,
-    paddingHorizontal: 12,
-    height: 42,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm
   },
-  searchInput: { flex: 1, color: colors.fg, fontSize: 15, paddingVertical: 0 },
-  banner: { paddingHorizontal: 16, paddingBottom: 8 },
+  banner: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   row: {
     flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
+    gap: spacing.md,
+    minHeight: 64,
+    marginHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
     alignItems: 'flex-start'
   },
   rowBody: { flex: 1, gap: 2 },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { flex: 1, color: colors.fg, fontSize: 15.5, fontWeight: '600' },
-  time: { color: colors.subtle, fontSize: 12, fontVariant: ['tabular-nums'] },
-  preview: { color: colors.muted, fontSize: 13.5, lineHeight: 19 },
-  you: { color: colors.subtle },
-  hit: { color: colors.accentStrong, fontWeight: '600' },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  title: { flex: 1, color: c.fg, fontSize: 16, lineHeight: 22, fontWeight: '500' },
+  time: { color: c.faint, fontSize: 12, fontVariant: ['tabular-nums'] },
+  preview: { color: c.subtle, fontSize: 14, lineHeight: 20 },
+  you: { color: c.faint },
+  hit: { color: c.accentStrong, fontWeight: '600' },
+  badges: { flexDirection: 'row', marginTop: 6 },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: spacing.sm,
     paddingHorizontal: 40,
     paddingBottom: 80
   },
   emptyIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 16,
-    backgroundColor: colors.accentSoft,
+    width: 56,
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: c.hover,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4
+    marginBottom: spacing.sm
   },
-  centerTitle: { color: colors.fg, fontSize: 16.5, fontWeight: '600', textAlign: 'center' },
-  centerText: { color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  emptyAction: { marginTop: 10, alignSelf: 'stretch', paddingHorizontal: 20 },
+  centerTitle: {
+    color: c.fg,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    textAlign: 'center'
+  },
+  centerText: { color: c.muted, fontSize: 15, lineHeight: 22, textAlign: 'center' },
+  emptyAction: { marginTop: spacing.md, alignSelf: 'stretch', paddingHorizontal: 20 },
   localPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: colors.border
+    gap: 6,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: radius.pill,
+    backgroundColor: c.hover
   },
-  localPillText: { color: colors.muted, fontSize: 12.5 },
-  localOnly: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 },
-  localOnlyText: { color: colors.subtle, fontSize: 11.5 },
+  localPillText: { color: c.muted, fontSize: 13, fontWeight: '500' },
   fab: {
     position: 'absolute',
-    right: 18,
+    right: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: colors.accent,
-    elevation: 6,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: c.action,
+    elevation: 4,
     shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 }
+    shadowOpacity: t.scheme === 'dark' ? 0.35 : 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 }
   }
-})
+}))

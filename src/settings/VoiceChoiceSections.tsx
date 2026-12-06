@@ -9,7 +9,7 @@
 // paga) e "Voltar a usar …". No celular só a API funciona: uma escolha local/GPU feita no computador
 // aparece com o rótulo e cai na padrão daqui. A escolha sincroniza com a persona/chat.
 import { useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Text, View } from 'react-native'
 import type { Provider } from '@shared/types'
 import {
   applySttChoice,
@@ -28,9 +28,9 @@ import { fishVoiceIdFrom, isFishAudioModel } from '@shared/voiceCatalog'
 import { sttVoiceLabel, ttsVoiceLabel } from '@vendor/renderer/voice/voiceChoice'
 import { describeError } from '@/account/errors'
 import { TextButton } from '@/ui/Button'
-import { Card, Divider } from '@/ui/Card'
+import { Card } from '@/ui/Card'
 import { useToast } from '@/ui/Toast'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 import {
   voiceFamily,
   voiceProviders,
@@ -40,6 +40,7 @@ import {
 import { mobileVoiceText, resolveChatVoice } from '@/voice/resolve'
 import { voice as voiceStack } from '@/voice/native'
 import { Chip } from '@/ui/Help'
+import { GroupDivider } from './config/common'
 import { FieldLabel } from './ui'
 import {
   CatalogField,
@@ -173,6 +174,8 @@ function startTts(inherited: VoiceTtsChoice | null, device: VoiceSettings, provi
 }
 
 function TtsChoice(p: ChoiceProps<VoiceTtsChoice>) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const toast = useToast()
   const { own, inherited, device, providers } = p
   // rascunho: o seletor aberto ainda sem provedor+modelo (só grava quando a escolha vale)
@@ -296,9 +299,7 @@ function TtsChoice(p: ChoiceProps<VoiceTtsChoice>) {
             testID="tts-choice-custom"
           />
         )}
-        {busy?.startsWith('clips') ? (
-          <ActivityIndicator size={14} color={colors.accentStrong} />
-        ) : null}
+        {busy?.startsWith('clips') ? <ActivityIndicator size={14} color={colors.subtle} /> : null}
       </View>
     </View>
   )
@@ -318,6 +319,7 @@ function TtsApiPicker({
   pending: boolean
   testID: string
 }) {
+  const st = useStyles()
   const prov = providers.find((x) => x.id === choice.api.providerId) ?? null
   const cat = useVoiceCatalog('tts', prov, true)
   const family = prov ? voiceFamily(prov) : null
@@ -345,7 +347,7 @@ function TtsApiPicker({
           }}
           testID={`${testID}-provider`}
         />
-        <Divider />
+        <GroupDivider icon />
         <CatalogField
           title="Modelo de fala"
           icon="volume-high-outline"
@@ -359,7 +361,7 @@ function TtsApiPicker({
           emptyLabel="Escolha o modelo"
           testID={`${testID}-model`}
         />
-        <Divider />
+        <GroupDivider icon />
         <CatalogField
           title="Voz"
           icon="person-outline"
@@ -382,16 +384,14 @@ function TtsApiPicker({
         />
       </Card>
       {family && specs.length ? (
-        <Card>
-          <VoiceParamsEditor
-            specs={specs}
-            values={choice.api.params?.[family] ?? {}}
-            onChange={(key, val) =>
-              set({ params: setVoiceApiParam('tts', family, choice.api.params, key, val) })
-            }
-            testID={`${testID}-param`}
-          />
-        </Card>
+        <VoiceParamsEditor
+          specs={specs}
+          values={choice.api.params?.[family] ?? {}}
+          onChange={(key, val) =>
+            set({ params: setVoiceApiParam('tts', family, choice.api.params, key, val) })
+          }
+          testID={`${testID}-param`}
+        />
       ) : null}
       {pending ? (
         <Text style={st.pending} testID={`${testID}-pending`}>
@@ -416,6 +416,7 @@ function startStt(inherited: VoiceSttChoice | null, device: VoiceSettings, provi
 }
 
 function SttChoice(p: ChoiceProps<VoiceSttChoice>) {
+  const st = useStyles()
   const { own, inherited, device, providers } = p
   const [draft, setDraft] = useState<VoiceSttChoice | null>(null)
   const deviceLanguage = device.audioInput.language
@@ -528,6 +529,7 @@ function SttApiPicker({
   pending: boolean
   testID: string
 }) {
+  const st = useStyles()
   const api = choice.api ?? { providerId: '', model: '' }
   const prov = providers.find((x) => x.id === api.providerId) ?? null
   const cat = useVoiceCatalog('stt', prov, true)
@@ -559,7 +561,7 @@ function SttApiPicker({
           onChange={(id) => set({ providerId: id ?? '', model: '', params: undefined })}
           testID={`${testID}-provider`}
         />
-        <Divider />
+        <GroupDivider icon />
         <CatalogField
           title="Modelo de transcrição"
           icon="mic-outline"
@@ -573,7 +575,7 @@ function SttApiPicker({
           emptyLabel="Escolha o modelo"
           testID={`${testID}-model`}
         />
-        <Divider />
+        <GroupDivider icon />
         <CatalogField
           title="Idioma"
           icon="language-outline"
@@ -590,16 +592,14 @@ function SttApiPicker({
         />
       </Card>
       {family && specs.length ? (
-        <Card>
-          <VoiceParamsEditor
-            specs={specs}
-            values={api.params?.[family] ?? {}}
-            onChange={(key, val) =>
-              set({ params: setVoiceApiParam('stt', family, api.params, key, val) })
-            }
-            testID={`${testID}-param`}
-          />
-        </Card>
+        <VoiceParamsEditor
+          specs={specs}
+          values={api.params?.[family] ?? {}}
+          onChange={(key, val) =>
+            set({ params: setVoiceApiParam('stt', family, api.params, key, val) })
+          }
+          testID={`${testID}-param`}
+        />
       ) : null}
       {pending ? (
         <Text style={st.pending} testID={`${testID}-pending`}>
@@ -610,8 +610,14 @@ function SttApiPicker({
   )
 }
 
-const st = StyleSheet.create({
-  current: { color: colors.fg, fontSize: 14, lineHeight: 19 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  pending: { color: colors.warning, fontSize: 12.5 }
-})
+const useStyles = makeStyles((c) => ({
+  current: { color: c.fg, fontSize: 15, lineHeight: 21, marginLeft: 4 },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: spacing.lg,
+    marginLeft: 4
+  },
+  pending: { color: c.warning, fontSize: 13, lineHeight: 18, marginLeft: 4 }
+}))

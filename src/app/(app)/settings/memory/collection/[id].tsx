@@ -2,7 +2,7 @@
 // (confirmação), buscar nela (FTS das tools de memória) e criar memória à mão.
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { Text, TextInput, View } from 'react-native'
 import { MEMORY_CATEGORY_LABELS } from '@shared/memory'
 import { cleanField, matchesMemory, MEMORY_LIMITS, memoryDate } from '@vendor/renderer/memory'
 import { describeError } from '@/account/errors'
@@ -10,15 +10,19 @@ import { CollectionForm, CollectionIcon, Counter } from '@/settings/memoryUi'
 import { readAt, settings, useSettingsVersion } from '@/settings/react'
 import { Row, SettingsScreen } from '@/settings/ui'
 import { Button, TextButton } from '@/ui/Button'
-import { Banner, Card, Divider } from '@/ui/Card'
+import { Banner } from '@/ui/Card'
+import { Group } from '@/settings/config/common'
 import { ConfirmDialog } from '@/ui/Dialog'
+import { SearchField } from '@/ui/SearchField'
 import { useToast } from '@/ui/Toast'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 export default function CollectionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const router = useRouter()
   const toast = useToast()
+  const st = useStyles()
+  const { colors } = useTheme()
   const version = useSettingsVersion()
   const { col, own } = readAt(version, () => {
     try {
@@ -95,14 +99,14 @@ export default function CollectionScreen() {
       )}
 
       <View style={st.searchRow}>
-        <TextInput
-          testID="collection-search"
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Buscar nesta coleção"
-          placeholderTextColor={colors.faint}
-          style={st.search}
-        />
+        <View style={st.flex}>
+          <SearchField
+            testID="collection-search"
+            value={query}
+            onChange={setQuery}
+            placeholder="Buscar nesta coleção"
+          />
+        </View>
         <Button
           title="Nova memória"
           icon="add"
@@ -127,6 +131,7 @@ export default function CollectionScreen() {
             autoFocus
             placeholder="Ex.: Trabalho atual"
             placeholderTextColor={colors.faint}
+            selectionColor={colors.accentStrong}
             style={st.input}
           />
           <View style={st.fieldHead}>
@@ -139,6 +144,7 @@ export default function CollectionScreen() {
             onChangeText={setSummary}
             placeholder="Resumo de uma linha"
             placeholderTextColor={colors.faint}
+            selectionColor={colors.accentStrong}
             multiline
             style={st.input}
           />
@@ -166,10 +172,9 @@ export default function CollectionScreen() {
       ) : null}
 
       {list.length ? (
-        <Card padded={false}>
-          {list.map((m, i) => (
+        <Group bare>
+          {list.map((m) => (
             <View key={m.id}>
-              {i ? <Divider /> : null}
               <Row
                 testID={`memory-row-${m.title}`}
                 title={m.title}
@@ -181,7 +186,7 @@ export default function CollectionScreen() {
               />
             </View>
           ))}
-        </Card>
+        </Group>
       ) : (
         <Text style={st.none}>
           {query.trim() ? 'Nada encontrado.' : 'Nenhuma memória nesta coleção.'}
@@ -221,42 +226,37 @@ export default function CollectionScreen() {
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  meta: { color: colors.muted, fontSize: 13 },
-  desc: { color: colors.subtle, fontSize: 13, lineHeight: 18, marginTop: 2 },
+  flex: { flex: 1 },
+  meta: { color: c.muted, fontSize: 14 },
+  desc: { color: c.subtle, fontSize: 14, lineHeight: 20, marginTop: 2 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  search: {
-    flex: 1,
-    color: colors.fg,
-    fontSize: 14.5,
-    height: 40,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
-  },
+  // formulário = grupo `surface` raio 16 sem borda; campos como o TextField (DESIGN.md §5)
   form: {
-    gap: 6,
-    padding: spacing.md,
+    gap: spacing.sm,
+    padding: spacing.lg,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface
+    backgroundColor: c.surface
   },
-  fieldHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { color: colors.muted, fontSize: 12.5 },
+  fieldHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 4
+  },
+  label: { color: c.muted, fontSize: 13, fontWeight: '500' },
   input: {
-    color: colors.fg,
-    fontSize: 14.5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    color: c.fg,
+    fontSize: 16,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.bg
+    borderColor: c.borderStrong,
+    backgroundColor: c.control
   },
-  error: { color: colors.danger, fontSize: 13 },
-  none: { color: colors.faint, fontSize: 13, textAlign: 'center', paddingVertical: spacing.lg }
-})
+  error: { color: c.danger, fontSize: 13 },
+  none: { color: c.faint, fontSize: 14, textAlign: 'center', paddingVertical: spacing.lg }
+}))

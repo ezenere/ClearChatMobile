@@ -2,7 +2,7 @@
 // "Lembrar neste dispositivo" guarda a DEK no Keystore; biometria opcional (§3.13).
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { account } from '@/account/native'
 import { hostOf, useAction, useSession } from '@/account/react'
 import { Button, TextButton } from '@/ui/Button'
@@ -11,13 +11,14 @@ import { RememberOptions } from '@/ui/RememberOptions'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { Hero, Screen } from '@/ui/Screen'
 import { TextField } from '@/ui/TextField'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
 import { useSecureScreen } from '@/ui/secure'
 
 export default function Unlock() {
   useSecureScreen()
   const s = useSession()
   const router = useRouter()
+  const styles = useStyles()
   const [pw, setPw] = useState('')
   const [remember, setRemember] = useState(s.remember)
   const [biometric, setBiometric] = useState(s.biometric)
@@ -145,10 +146,10 @@ export default function Unlock() {
   )
 }
 
-const styles = StyleSheet.create({
-  top: { gap: spacing.lg, marginTop: spacing.xl },
-  sub: { color: colors.muted, fontSize: 15, lineHeight: 22 },
-  strong: { color: colors.fg, fontWeight: '600' },
+const useStyles = makeStyles((c) => ({
+  top: { gap: spacing.lg, marginTop: spacing.lg },
+  sub: { color: c.muted, fontSize: 16, lineHeight: 23 },
+  strong: { color: c.fg, fontWeight: '600' },
   actions: { gap: spacing.md },
   links: { flexGrow: 1, justifyContent: 'flex-end', gap: 2, paddingTop: spacing.md }
-})
+}))

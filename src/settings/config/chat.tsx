@@ -18,7 +18,8 @@
 // aparecem só para leitura, cada um na seção dele no desktop.
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { Text, View } from 'react-native'
 import { APP_SIGNATURES, normalizeAppSignatureId } from '@shared/appSignatures'
 import { ITEM_LABEL, modeLabel } from '@shared/approvalPolicy'
 import { readUnit, type InheritConfig } from '@shared/chatInherit'
@@ -72,13 +73,13 @@ import { toolSearchViewOf } from '@/settings/toolSearchUi'
 import { FieldLabel, Multiline, Row, SettingsScreen } from '@/settings/ui'
 import { useToolSearchCapsVersion } from '@/settings/useToolSearch'
 import { Button, TextButton } from '@/ui/Button'
-import { Banner, Card, Divider, ToggleRow } from '@/ui/Card'
+import { Banner, Card, ToggleRow } from '@/ui/Card'
 import { Chip } from '@/ui/Help'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { TreePage } from '../tree/TreePage'
-import { MemoryBox, TOOL_HELP, configStyles, countOn, onOff } from './common'
+import { Group, MemoryBox, TOOL_HELP, countOn, onOff } from './common'
 import { CONFIG_APPROVAL_GROUPS, configTree, type ConfigSpec } from './tree'
 
 interface Source {
@@ -311,6 +312,8 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
 // ---------------------------------------------------------------- páginas
 
 function PersonaPage({ c }: { c: ChatCtx }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [picker, setPicker] = useState(false)
   const [confirmNone, setConfirmNone] = useState(false)
   const { view, origin, presetId, run, revert } = c
@@ -355,7 +358,7 @@ function PersonaPage({ c }: { c: ChatCtx }) {
           left={<ChatAvatar icon={origin?.icon} size={36} />}
           title={origin ? origin.name || 'Persona' : presetId ? '(persona apagada)' : 'Nenhuma'}
           onPress={() => setPicker(true)}
-          right={<Text style={st.chev}>›</Text>}
+          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />}
           testID="chat-persona"
         />
       </Card>
@@ -481,16 +484,16 @@ function PromptPage({ c }: { c: ChatCtx }) {
 
 /** Campos sem editor no celular: o valor efetivo e de onde ele vem. */
 function ReadOnlyUnits({ c, units }: { c: ChatCtx; units: readonly string[] }) {
+  const st = useStyles()
   if (!units.length) return null
   return (
     <>
       <FieldLabel help="Estes campos se editam no computador; aqui aparecem os valores que o chat usa.">
         Editados no computador
       </FieldLabel>
-      <Card padded={false}>
-        {units.map((u, i) => (
-          <View key={u} style={configStyles.toolRow}>
-            {i ? <Divider /> : null}
+      <Group>
+        {units.map((u) => (
+          <View key={u}>
             <InheritInline units={[u]} testID={`inherit-mark-${u}`}>
               <View style={st.other}>
                 <Text style={st.otherTitle}>{unitLabel(u)}</Text>
@@ -504,7 +507,7 @@ function ReadOnlyUnits({ c, units }: { c: ChatCtx; units: readonly string[] }) {
             </InheritInline>
           </View>
         ))}
-      </Card>
+      </Group>
     </>
   )
 }
@@ -733,10 +736,9 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
   'tools/list/phone': {
     summary: sum('tools/list/phone', (c) => countOn(c.portable, c.tools)),
     render: (c) => (
-      <Card padded={false}>
-        {c.portable.map((t, i) => (
-          <View key={t} style={configStyles.toolRow}>
-            {i ? <Divider /> : null}
+      <Group>
+        {c.portable.map((t) => (
+          <View key={t}>
             <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
               <ToggleRow
                 title={toolLabel(t)}
@@ -756,7 +758,7 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
             </InheritInline>
           </View>
         ))}
-      </Card>
+      </Group>
     )
   },
   'tools/list/other': {
@@ -887,6 +889,7 @@ const CHAT_TREE = configTree(CHAT_SPEC, {
 export function ChatConfigScreen({ path }: { path: string[] }) {
   const { id, live: liveParam } = useLocalSearchParams<{ id: string; live?: string }>()
   const isLive = liveParam === '1'
+  const st = useStyles()
   const c = useChatCtx(id, isLive)
   if (!c)
     return (
@@ -918,21 +921,26 @@ export function ChatConfigScreen({ path }: { path: string[] }) {
   )
 }
 
-const st = StyleSheet.create({
-  chatTitle: { color: colors.fg, fontSize: 16, fontWeight: '600', marginTop: -spacing.xs },
-  chev: { color: colors.subtle, fontSize: 22 },
+const useStyles = makeStyles((c) => ({
+  chatTitle: {
+    color: c.fg,
+    fontSize: 17,
+    fontWeight: '600',
+    marginTop: -spacing.xs,
+    marginLeft: 4
+  },
   ownLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  // confirmação de "Nenhuma": alerta de aviso sem borda (= Banner warning)
   warn: {
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(245, 181, 68, 0.32)',
-    backgroundColor: colors.warningSoft,
-    padding: 12,
-    gap: 10
+    backgroundColor: c.warningSoft,
+    paddingVertical: spacing.md,
+    paddingHorizontal: 14,
+    gap: spacing.md
   },
-  warnText: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  warnText: { color: c.fg, fontSize: 14, lineHeight: 20 },
   warnActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
-  other: { paddingVertical: 10, gap: 2 },
-  otherTitle: { color: colors.fg, fontSize: 14.5 },
-  otherValue: { color: colors.muted, fontSize: 13, lineHeight: 18 }
-})
+  other: { paddingVertical: 6, gap: 2 },
+  otherTitle: { color: c.fg, fontSize: 16 },
+  otherValue: { color: c.subtle, fontSize: 14, lineHeight: 19 }
+}))

@@ -13,13 +13,15 @@ import { RecoveryKeyPanel } from '@/ui/RecoveryKeyPanel'
 import { RememberOptions } from '@/ui/RememberOptions'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { Hero, Screen } from '@/ui/Screen'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 import { useSecureScreen } from '@/ui/secure'
 
 function Point({ icon, children }: { icon: IconName; children: React.ReactNode }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={styles.point}>
-      <Ionicons name={icon} size={18} color={colors.accentStrong} style={{ marginTop: 1 }} />
+      <Ionicons name={icon} size={18} color={colors.subtle} style={{ marginTop: 1 }} />
       <Text style={styles.pointText}>{children}</Text>
     </View>
   )
@@ -28,6 +30,7 @@ function Point({ icon, children }: { icon: IconName; children: React.ReactNode }
 export default function Setup() {
   useSecureScreen()
   const s = useSession()
+  const styles = useStyles()
   const [pw, setPw] = useState('')
   const [confirm, setConfirm] = useState('')
   const [tried, setTried] = useState(false)
@@ -166,17 +169,17 @@ export default function Setup() {
   )
 }
 
-const styles = StyleSheet.create({
-  top: { gap: spacing.lg, marginTop: spacing.xl },
+const useStyles = makeStyles((c) => ({
+  top: { gap: spacing.lg, marginTop: spacing.lg },
   point: { flexDirection: 'row', gap: spacing.md },
-  pointText: { flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 },
-  strong: { color: colors.fg, fontWeight: '600' },
+  pointText: { flex: 1, color: c.muted, fontSize: 15, lineHeight: 22 },
+  strong: { color: c.fg, fontWeight: '600' },
   alt: {
     marginTop: spacing.md,
     paddingTop: spacing.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: c.border,
     gap: 2
   },
-  altTitle: { color: colors.subtle, fontSize: 13, textAlign: 'center' }
-})
+  altTitle: { color: c.subtle, fontSize: 13, textAlign: 'center' }
+}))

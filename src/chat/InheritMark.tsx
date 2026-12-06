@@ -6,10 +6,10 @@
 // antigo ainda não migrado) não há contexto e nada aparece.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { FieldLabel } from '@/settings/ui'
 import { Button } from '@/ui/Button'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { unitLabel, type InheritView } from './inheritUi'
 
 export interface ChatInheritCtx {
@@ -54,6 +54,8 @@ export function InheritChip({
   onPress: () => void
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useChatInherit()
   const own = useOwnUnits(units)
   if (!c || !own.length) return null
@@ -62,7 +64,7 @@ export function InheritChip({
     <Pressable
       onPress={onPress}
       hitSlop={8}
-      style={({ pressed }) => [st.chip, (open || pressed) && st.chipOn]}
+      style={({ pressed }) => [st.chip, open && st.chipOn, pressed && { opacity: 0.7 }]}
       accessibilityRole="button"
       accessibilityLabel={
         one
@@ -71,14 +73,25 @@ export function InheritChip({
       }
       testID={testID ?? 'inherit-mark'}
     >
-      <Ionicons name="arrow-undo" size={11} color={colors.accentStrong} />
-      <Text style={st.chipText}>neste chat</Text>
+      {/* aberto/pressionado: o chip vira o preenchimento da cor do tema */}
+      {open ? (
+        <>
+          <Ionicons name="arrow-undo" size={12} color={colors.onAccent} />
+          <Text style={[st.chipText, { color: colors.onAccent }]}>neste chat</Text>
+        </>
+      ) : (
+        <>
+          <Ionicons name="arrow-undo" size={12} color={colors.accentStrong} />
+          <Text style={st.chipText}>neste chat</Text>
+        </>
+      )}
     </Pressable>
   )
 }
 
 /** Painel aberto pelo chip: o valor herdado, a origem e "Voltar a herdar". */
 export function RevertPanel({ units, onDone }: { units: readonly string[]; onDone: () => void }) {
+  const st = useStyles()
   const c = useChatInherit()
   const own = useOwnUnits(units)
   if (!c || !own.length) return null
@@ -145,6 +158,7 @@ export function InheritLabel({
   help?: ReactNode
   testID?: string
 }) {
+  const st = useStyles()
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -179,6 +193,7 @@ export function InheritInline({
   children: ReactNode
   testID?: string
 }) {
+  const st = useStyles()
   const [open, setOpen] = useState(false)
   const own = useOwnUnits(units)
   return (
@@ -199,38 +214,36 @@ export function InheritInline({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // Chip: pílula de 24, fundo suave da cor do tema, 12/500, sem borda
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.accentSoft
+    gap: 4,
+    height: 24,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: c.accentSoft
   },
-  chipOn: { borderColor: colors.accent },
-  chipText: { color: colors.accentStrong, fontSize: 11, fontWeight: '500' },
+  chipOn: { backgroundColor: c.accent },
+  chipText: { color: c.accentStrong, fontSize: 12, fontWeight: '500' },
   labelRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   inline: { flexDirection: 'row', paddingBottom: 6, marginTop: -2 },
+  // painel do chip: como um Banner (raio 12, 12×14, fundo suave do tom, sem borda)
   panel: {
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.elevated,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    backgroundColor: c.accentSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     gap: 4
   },
-  panelText: { color: colors.fg, fontSize: 13, lineHeight: 18 },
-  panelStrong: { color: colors.muted, fontWeight: '600' },
-  panelSub: { color: colors.subtle, fontSize: 12, lineHeight: 16 },
+  panelText: { color: c.fg, fontSize: 14, lineHeight: 20 },
+  panelStrong: { color: c.fg, fontWeight: '600' },
+  panelSub: { color: c.subtle, fontSize: 13, lineHeight: 18 },
   panelActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: spacing.sm,
-    marginTop: 6
+    marginTop: 8
   }
-})
+}))

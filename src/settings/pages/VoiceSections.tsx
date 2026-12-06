@@ -8,7 +8,6 @@
 // Cada parte é uma subpágina de Configurações → Voz (árvore em `@/settings/global/tree`); só a parte
 // mostrada carrega o que precisa (catálogos de fala/transcrição, estado dos clipes).
 import { useEffect, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
 import {
   BARGE_IN_RANGES,
   DEFAULT_BARGE_IN,
@@ -41,10 +40,10 @@ import {
   useVoiceCatalog
 } from '@/settings/voiceUi'
 import { Button } from '@/ui/Button'
-import { Banner, Card, Divider, ToggleRow } from '@/ui/Card'
+import { Banner, Card, ToggleRow } from '@/ui/Card'
 import { Chip, Chips } from '@/ui/Help'
 import { useToast } from '@/ui/Toast'
-import { spacing } from '@/ui/theme'
+import { Group, GroupDivider, GroupRow } from '@/settings/config/common'
 import {
   audioSettingOut,
   callTtsTagsSupport,
@@ -216,25 +215,33 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               allowEmpty
               testID="voice-language"
             />
-            <Divider />
-            <View style={st.pad}>
+            <GroupDivider />
+            <GroupRow>
               <ToggleRow
                 title="Parar sozinho quando eu parar de falar"
                 value={v.audioInput.silenceStopEnabled}
                 onChange={(silenceStopEnabled) => setInput({ silenceStopEnabled })}
                 testID="voice-silence-stop"
               />
-              {v.audioInput.silenceStopEnabled ? (
-                <NumberField
-                  label="Silêncio"
-                  value={v.audioInput.silenceStopMs}
-                  onChange={(n) => setInput({ silenceStopMs: n ?? 5000 })}
-                  min={0}
-                  max={60000}
-                  suffix="ms"
-                  testID="voice-silence-ms"
-                />
-              ) : null}
+            </GroupRow>
+            {v.audioInput.silenceStopEnabled ? (
+              <>
+                <GroupDivider />
+                <GroupRow>
+                  <NumberField
+                    label="Silêncio"
+                    value={v.audioInput.silenceStopMs}
+                    onChange={(n) => setInput({ silenceStopMs: n ?? 5000 })}
+                    min={0}
+                    max={60000}
+                    suffix="ms"
+                    testID="voice-silence-ms"
+                  />
+                </GroupRow>
+              </>
+            ) : null}
+            <GroupDivider />
+            <GroupRow>
               <ToggleRow
                 title="Segurar para falar"
                 help="Segure o microfone enquanto fala; soltar conclui. Tocar uma vez também grava (toque de novo para concluir)."
@@ -242,18 +249,22 @@ export function VoiceSections({ part }: { part: VoicePart }) {
                 onChange={(pttEnabled) => setInput({ pttEnabled })}
                 testID="voice-ptt"
               />
-            </View>
+            </GroupRow>
           </Card>
-          <Card>
-            <MicActivationLevel
-              value={activation}
-              onChange={(db) => {
-                setActivationDb(db)
-                setActivation(activationDb())
-              }}
-              openMic={openMeterMic}
-              disabledReason={callView.call.active ? 'Microfone em uso pela chamada de voz.' : null}
-            />
+          <Card padded={false}>
+            <GroupRow stack>
+              <MicActivationLevel
+                value={activation}
+                onChange={(db) => {
+                  setActivationDb(db)
+                  setActivation(activationDb())
+                }}
+                openMic={openMeterMic}
+                disabledReason={
+                  callView.call.active ? 'Microfone em uso pela chamada de voz.' : null
+                }
+              />
+            </GroupRow>
           </Card>
         </>
       ) : null}
@@ -295,7 +306,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               onChange={(providerId) => setStt({ api: { ...v.stt.api, providerId } })}
               testID="voice-stt-provider"
             />
-            <Divider />
+            <GroupDivider icon />
             <CatalogField
               title="Modelo de transcrição"
               icon="mic-outline"
@@ -313,8 +324,8 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               emptyLabel="whisper-large-v3-turbo"
               testID="voice-stt-model"
             />
-            <Divider />
-            <View style={st.pad}>
+            <GroupDivider />
+            <GroupRow>
               <ToggleRow
                 title="Texto ao vivo enquanto fala"
                 help="Parciais pela API a cada ~1 s (custa requests a mais)."
@@ -322,29 +333,30 @@ export function VoiceSections({ part }: { part: VoicePart }) {
                 onChange={(livePartials) => setStt({ livePartials })}
                 testID="voice-stt-partials"
               />
+            </GroupRow>
+            <GroupDivider />
+            <GroupRow>
               <ToggleRow
                 title="Aproveitar a última parcial como texto final"
                 value={v.stt.reusePartialFinal !== false}
                 onChange={(reusePartialFinal) => setStt({ reusePartialFinal })}
               />
-            </View>
+            </GroupRow>
           </Card>
           {sttFamily && sttSpecs.length ? (
-            <Card>
-              <VoiceParamsEditor
-                specs={sttSpecs}
-                values={v.stt.api.params?.[sttFamily] ?? {}}
-                onChange={(key, val) =>
-                  setStt({
-                    api: {
-                      ...v.stt.api,
-                      params: setVoiceApiParam('stt', sttFamily, v.stt.api.params, key, val)
-                    }
-                  })
-                }
-                testID="voice-stt-param"
-              />
-            </Card>
+            <VoiceParamsEditor
+              specs={sttSpecs}
+              values={v.stt.api.params?.[sttFamily] ?? {}}
+              onChange={(key, val) =>
+                setStt({
+                  api: {
+                    ...v.stt.api,
+                    params: setVoiceApiParam('stt', sttFamily, v.stt.api.params, key, val)
+                  }
+                })
+              }
+              testID="voice-stt-param"
+            />
           ) : null}
         </>
       ) : null}
@@ -391,8 +403,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
           />
           {v.tts.backend !== 'api' ? (
             <Banner tone="warning" testID="voice-tts-local">
-              {v.tts.backend === 'gpu' ? 'GPU local' : 'Kokoro'} só no computador — aqui a chamada
-              precisa da fala pela API.
+              {`${v.tts.backend === 'gpu' ? 'GPU local' : 'Kokoro'} só no computador — aqui a chamada precisa da fala pela API.`}
             </Banner>
           ) : null}
           <Card padded={false}>
@@ -403,7 +414,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               onChange={(providerId) => setTts({ api: { ...v.tts.api, providerId } })}
               testID="voice-tts-provider"
             />
-            <Divider />
+            <GroupDivider icon />
             <CatalogField
               title="Modelo de fala"
               icon="volume-high-outline"
@@ -425,7 +436,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               }
               testID="voice-tts-model"
             />
-            <Divider />
+            <GroupDivider icon />
             <CatalogField
               title="Voz"
               icon="person-outline"
@@ -460,21 +471,19 @@ export function VoiceSections({ part }: { part: VoicePart }) {
             />
           </Card>
           {ttsFamily && ttsSpecs.length ? (
-            <Card>
-              <VoiceParamsEditor
-                specs={ttsSpecs}
-                values={v.tts.api.params?.[ttsFamily] ?? {}}
-                onChange={(key, val) =>
-                  setTts({
-                    api: {
-                      ...v.tts.api,
-                      params: setVoiceApiParam('tts', ttsFamily, v.tts.api.params, key, val)
-                    }
-                  })
-                }
-                testID="voice-tts-param"
-              />
-            </Card>
+            <VoiceParamsEditor
+              specs={ttsSpecs}
+              values={v.tts.api.params?.[ttsFamily] ?? {}}
+              onChange={(key, val) =>
+                setTts({
+                  api: {
+                    ...v.tts.api,
+                    params: setVoiceApiParam('tts', ttsFamily, v.tts.api.params, key, val)
+                  }
+                })
+              }
+              testID="voice-tts-param"
+            />
           ) : null}
           <Button
             title={testing ? 'Tocando…' : 'Testar voz'}
@@ -488,7 +497,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
       ) : null}
       {part === 'call' ? (
         <>
-          <Card>
+          <Group>
             <ToggleRow
               title="Chamada de voz disponível"
               help="Cada persona/chat pode mudar (aba Voz da persona)."
@@ -503,7 +512,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               onChange={(endCall) => setCall({ endCall })}
               testID="voice-call-endcall"
             />
-          </Card>
+          </Group>
         </>
       ) : null}
       {part === 'call-model' ? (
@@ -526,7 +535,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
       ) : null}
       {part === 'fillers' ? (
         <>
-          <Card>
+          <Group>
             <ToggleRow
               title="Preâmbulos"
               help="“Hum, deixa eu ver.” — só quando a resposta DEMORA (a espera abaixo); com uma ferramenta, a frase de ferramenta fica no lugar dele."
@@ -535,23 +544,21 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               testID="voice-call-fillers"
             />
             {d.fillers.enabled ? (
-              <>
-                <NumberField
-                  label="Espera do preâmbulo"
-                  value={d.fillers.delayMs}
-                  onChange={(n) =>
-                    setCall({ fillers: { ...d.fillers, delayMs: n ?? DEFAULT_FILLER_DELAY_MS } })
-                  }
-                  min={FILLER_DELAY_MS_RANGE.min}
-                  max={FILLER_DELAY_MS_RANGE.max}
-                  suffix="ms"
-                  placeholder={String(DEFAULT_FILLER_DELAY_MS)}
-                  help={`Falar “deixa eu ver…” só se a resposta demorar mais que isto depois da sua fala: se a 1ª frase da resposta (ou a frase de ferramenta) sair antes, o preâmbulo nem toca. 0 = sempre, logo depois da sua fala. Padrão ${String(DEFAULT_FILLER_DELAY_MS / 1000).replace('.', ',')} s.`}
-                  testID="voice-call-filler-delay"
-                />
-              </>
+              <NumberField
+                label="Espera do preâmbulo"
+                value={d.fillers.delayMs}
+                onChange={(n) =>
+                  setCall({ fillers: { ...d.fillers, delayMs: n ?? DEFAULT_FILLER_DELAY_MS } })
+                }
+                min={FILLER_DELAY_MS_RANGE.min}
+                max={FILLER_DELAY_MS_RANGE.max}
+                suffix="ms"
+                placeholder={String(DEFAULT_FILLER_DELAY_MS)}
+                help={`Falar “deixa eu ver…” só se a resposta demorar mais que isto depois da sua fala: se a 1ª frase da resposta (ou a frase de ferramenta) sair antes, o preâmbulo nem toca. 0 = sempre, logo depois da sua fala. Padrão ${String(DEFAULT_FILLER_DELAY_MS / 1000).replace('.', ',')} s.`}
+                testID="voice-call-filler-delay"
+              />
             ) : null}
-          </Card>
+          </Group>
         </>
       ) : null}
       {part === 'delay' ? (
@@ -572,7 +579,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
       ) : null}
       {part === 'barge' ? (
         <>
-          <Card>
+          <Group>
             <NumberField
               label="Abaixar a voz depois de"
               value={bargeIn.onsetMs}
@@ -632,7 +639,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               suffix="ms"
               testID="voice-call-duck-restore"
             />
-          </Card>
+          </Group>
         </>
       ) : null}
       {part === 'tags' ? (
@@ -653,7 +660,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
       ) : null}
       {part === 'turn' ? (
         <>
-          <Card>
+          <Group>
             <ToggleRow
               title="Fim de turno adaptativo"
               help="Na pausa, uma transcrição rápida decide se você terminou (pergunta fecha antes; frase inacabada espera mais)."
@@ -700,12 +707,12 @@ export function VoiceSections({ part }: { part: VoicePart }) {
               max={10000}
               suffix="ms"
             />
-          </Card>
+          </Group>
         </>
       ) : null}
       {part === 'device' ? (
         <>
-          <Card>
+          <Group>
             <ToggleRow
               title="Falar por cima da resposta (use fone de ouvido)"
               help="Ligado: falar enquanto o assistente responde abaixa a voz dele e, se você insistir, interrompe. Sem fone, deixe desligado — o microfone fica mudo enquanto o assistente fala (o celular não cancela o eco) — e use o botão Interromper."
@@ -728,7 +735,7 @@ export function VoiceSections({ part }: { part: VoicePart }) {
                 testID="voice-fake-mic"
               />
             ) : null}
-          </Card>
+          </Group>
           <SubLabel
             testID="voice-clips"
             help="Os clipes (os preâmbulos — “Hum, deixa eu ver aqui.” —, as frases de ferramenta e o “Obrigado por aguardar.”) são gerados com a voz padrão deste aparelho e ficam só aqui; a voz de uma persona tem os clipes dela (“Gerar clipes desta voz” na aba Voz da persona). Ao trocar a voz ou as frases, gere de novo — sem clipes, os preâmbulos não tocam e as frases de ferramenta e de agradecimento são sintetizadas na hora."
@@ -769,7 +776,3 @@ export function VoiceSections({ part }: { part: VoicePart }) {
     </>
   )
 }
-
-const st = StyleSheet.create({
-  pad: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }
-})

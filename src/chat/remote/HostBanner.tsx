@@ -5,7 +5,7 @@
 // fazer com segurança.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { describeError } from '@/account/errors'
 import type { ChatState } from '@/data/types'
 import { remote } from '@/remote/react'
@@ -14,10 +14,14 @@ import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
 import type { IconName } from '@/ui/Button'
 import { useToast } from '@/ui/Toast'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 export { usesLocalTools } from '@/host/policy'
 
+/**
+ * Alerta do estado do host (DESIGN §5 `Banner`): fundo suave do tom, sem borda, ícone 18 na cor do
+ * tom, título 15/600, texto 14; as ações (Button sm) ficam no corpo.
+ */
 function Panel({
   icon,
   tone,
@@ -33,25 +37,24 @@ function Panel({
   children?: React.ReactNode
   testID?: string
 }) {
-  const c =
+  const s = useStyles()
+  const { colors } = useTheme()
+  const t =
     tone === 'warning'
-      ? colors.warning
+      ? { fg: colors.warning, bg: colors.warningSoft }
       : tone === 'danger'
-        ? colors.danger
+        ? { fg: colors.danger, bg: colors.dangerSoft }
         : tone === 'accent'
-          ? colors.accentStrong
-          : colors.subtle
+          ? { fg: colors.accentStrong, bg: colors.accentSoft }
+          : { fg: colors.subtle, bg: colors.surface }
   return (
-    <View
-      style={[s.panel, { borderColor: tone === 'muted' ? colors.border : `${c}55` }]}
-      testID={testID}
-    >
-      <View style={s.head}>
-        <Ionicons name={icon} size={17} color={c} />
-        <Text style={[s.title, tone !== 'muted' && { color: c }]}>{title}</Text>
+    <View style={[s.panel, { backgroundColor: t.bg }]} testID={testID}>
+      <Ionicons name={icon} size={18} color={t.fg} style={s.icon} />
+      <View style={s.body}>
+        <Text style={[s.title, tone !== 'muted' && { color: t.fg }]}>{title}</Text>
+        {text ? <Text style={s.text}>{text}</Text> : null}
+        {children ? <View style={s.actions}>{children}</View> : null}
       </View>
-      {text ? <Text style={s.text}>{text}</Text> : null}
-      {children}
     </View>
   )
 }
@@ -94,6 +97,7 @@ export function HostStateBanner({
           title={`Descartar a versão de ${d.device_name}`}
           variant="danger"
           size="sm"
+          full={false}
           icon="trash-outline"
           onPress={() => setConfirm(true)}
           testID="divergence-discard"
@@ -151,6 +155,7 @@ export function HostStateBanner({
           <Button
             title="Executar neste dispositivo"
             size="sm"
+            full={false}
             icon="phone-portrait-outline"
             onPress={onTakeover}
             testID="host-takeover"
@@ -189,16 +194,17 @@ export function HostStateBanner({
   return null
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   panel: {
-    marginHorizontal: 10,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    backgroundColor: colors.elevated,
-    padding: 14,
-    gap: 8
+    flexDirection: 'row',
+    gap: spacing.md,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: 14
   },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { flex: 1, color: colors.fg, fontSize: 14.5, fontWeight: '600' },
-  text: { color: colors.muted, fontSize: 13, lineHeight: 19 }
-})
+  icon: { marginTop: 1 },
+  body: { flex: 1, gap: 4 },
+  title: { color: c.fg, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  text: { color: c.fg, fontSize: 14, lineHeight: 20 },
+  actions: { marginTop: spacing.xs, alignItems: 'flex-start' }
+}))

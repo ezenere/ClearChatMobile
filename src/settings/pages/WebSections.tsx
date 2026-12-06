@@ -7,8 +7,8 @@
 // de cada buscador com API ficam na página dele (Pesquisa na web → <buscador>).
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
+import { Fragment, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
 import {
   ENGINE_META,
   isApiEngine,
@@ -29,10 +29,12 @@ import { treeHref } from '@/settings/tree/TreePage'
 import { Chip, HelpButton } from '@/ui/Help'
 import { Button, TextButton } from '@/ui/Button'
 import { Banner, Card } from '@/ui/Card'
+import { Group, GroupDivider, GroupRow } from '@/settings/config/common'
+import { Switch } from '@/ui/Switch'
 import { useSecureScreen } from '@/ui/secure'
 import { TextField } from '@/ui/TextField'
 import { useToast } from '@/ui/Toast'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 
 const toConfig = (e: EngineState): EngineConfig => ({
   id: e.id,
@@ -47,6 +49,8 @@ export type WebPart = { kind: 'page' } | { kind: 'engine'; id: ApiEngineId }
 
 export function WebSections({ part }: { part: WebPart }) {
   useSecureScreen()
+  const st = useStyles()
+  const { colors } = useTheme()
   const router = useRouter()
   const toast = useToast()
   const version = useSettingsVersion()
@@ -76,61 +80,79 @@ export function WebSections({ part }: { part: WebPart }) {
       <>
         {error ? <Banner tone="danger">{error}</Banner> : null}
         {engine ? (
-          <Card>
-            <View style={{ gap: spacing.sm }} testID={`engine-page-${engine.id}`}>
-              {keyFor === engine.id ? (
-                <KeyEditor
-                  id={engine.id}
-                  hasKey={engine.hasKey}
-                  onClose={() => setKeyFor(null)}
-                  onSaved={(msg) => toast(msg)}
-                />
-              ) : engine.keyMask || engine.hasKey ? (
-                <View style={st.keyLine}>
-                  <Ionicons name="key-outline" size={14} color={colors.success} />
-                  <Text style={st.keyText} testID={`engine-key-${engine.id}`}>
-                    {engine.keyMask ?? '••••'}
-                  </Text>
-                  <TextButton
-                    title="Trocar"
-                    onPress={() => setKeyFor(engine.id)}
-                    testID={`engine-setkey-${engine.id}`}
-                  />
-                </View>
-              ) : (
-                // sem chave: o aviso é o botão
-                <Button
-                  title="Sem chave · Informar"
-                  variant="warning"
-                  size="sm"
-                  full={false}
-                  onPress={() => setKeyFor(engine.id)}
-                  testID={`engine-setkey-${engine.id}`}
-                />
-              )}
-              <NumberField
-                label="Resultados por pesquisa"
-                value={engine.options.maxResults}
-                min={SEARCH_RESULTS_MIN}
-                max={SEARCH_RESULTS_MAX}
-                onChange={(v) =>
-                  patch(engine.id, { options: { ...engine.options, maxResults: v ?? undefined } })
-                }
-                testID={`engine-results-${engine.id}`}
+          <View style={{ gap: spacing.md }} testID={`engine-page-${engine.id}`}>
+            {keyFor === engine.id ? (
+              // a chave: campo solto na página (TextField padrão), fora do grupo
+              <KeyEditor
+                id={engine.id}
+                hasKey={engine.hasKey}
+                onClose={() => setKeyFor(null)}
+                onSaved={(msg) => toast(msg)}
               />
-              {engine.id === 'tavily' ? (
-                <Segmented
-                  options={[
-                    { value: 'basic', label: 'Básica' },
-                    { value: 'advanced', label: 'Avançada' }
-                  ]}
-                  value={engine.options.depth ?? 'advanced'}
-                  onChange={(depth) => patch(engine.id, { options: { ...engine.options, depth } })}
-                  testID="engine-depth"
-                />
+            ) : null}
+            <Card padded={false}>
+              {keyFor !== engine.id ? (
+                <>
+                  <GroupRow>
+                    {engine.keyMask || engine.hasKey ? (
+                      <View style={st.keyLine}>
+                        <Ionicons name="key-outline" size={18} color={colors.success} />
+                        <Text style={[st.keyText, st.mono]} testID={`engine-key-${engine.id}`}>
+                          {engine.keyMask ?? '••••'}
+                        </Text>
+                        <TextButton
+                          title="Trocar"
+                          onPress={() => setKeyFor(engine.id)}
+                          testID={`engine-setkey-${engine.id}`}
+                        />
+                      </View>
+                    ) : (
+                      // sem chave: o aviso é o botão
+                      <Button
+                        title="Sem chave · Informar"
+                        variant="warning"
+                        size="sm"
+                        full={false}
+                        onPress={() => setKeyFor(engine.id)}
+                        testID={`engine-setkey-${engine.id}`}
+                      />
+                    )}
+                  </GroupRow>
+                  <GroupDivider />
+                </>
               ) : null}
-            </View>
-          </Card>
+              <GroupRow>
+                <NumberField
+                  label="Resultados por pesquisa"
+                  value={engine.options.maxResults}
+                  min={SEARCH_RESULTS_MIN}
+                  max={SEARCH_RESULTS_MAX}
+                  onChange={(v) =>
+                    patch(engine.id, { options: { ...engine.options, maxResults: v ?? undefined } })
+                  }
+                  testID={`engine-results-${engine.id}`}
+                />
+              </GroupRow>
+              {engine.id === 'tavily' ? (
+                <>
+                  <GroupDivider />
+                  <GroupRow stack>
+                    <Segmented
+                      options={[
+                        { value: 'basic', label: 'Básica' },
+                        { value: 'advanced', label: 'Avançada' }
+                      ]}
+                      value={engine.options.depth ?? 'advanced'}
+                      onChange={(depth) =>
+                        patch(engine.id, { options: { ...engine.options, depth } })
+                      }
+                      testID="engine-depth"
+                    />
+                  </GroupRow>
+                </>
+              ) : null}
+            </Card>
+          </View>
         ) : null}
       </>
     )
@@ -143,94 +165,95 @@ export function WebSections({ part }: { part: WebPart }) {
           const meta = ENGINE_META[e.id]
           const canEnable = !meta.needsKey || e.hasKey
           return (
-            <View key={e.id} style={[st.engine, i > 0 && st.sep]} testID={`engine-${e.id}`}>
-              <View style={st.engineTop}>
-                <View style={st.order}>
-                  <Pressable
-                    onPress={() => move(i, i - 1)}
-                    disabled={i === 0}
-                    hitSlop={6}
-                    accessibilityLabel={`Subir ${meta.label}`}
-                    testID={`engine-up-${e.id}`}
-                  >
-                    <Ionicons
-                      name="chevron-up"
-                      size={18}
-                      color={i === 0 ? colors.faint : colors.muted}
-                    />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => move(i, i + 1)}
-                    disabled={i === engines.length - 1}
-                    hitSlop={6}
-                    accessibilityLabel={`Descer ${meta.label}`}
-                    testID={`engine-down-${e.id}`}
-                  >
-                    <Ionicons
-                      name="chevron-down"
-                      size={18}
-                      color={i === engines.length - 1 ? colors.faint : colors.muted}
-                    />
-                  </Pressable>
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View style={st.titleLine}>
-                    <Text style={st.name}>{meta.label}</Text>
-                    <HelpButton title={meta.label} testID={`engine-help-${e.id}`}>
-                      {meta.description}
-                    </HelpButton>
-                    {e.id === firstEnabled ? (
-                      <Chip label="principal" tone="accent" testID={`engine-primary-${e.id}`} />
-                    ) : null}
-                    {e.desktopOnly ? (
-                      <Chip
-                        label="só no computador"
-                        detail="O celular pula este buscador."
-                        testID={`engine-desktop-${e.id}`}
+            <Fragment key={e.id}>
+              {i ? <GroupDivider /> : null}
+              <View style={st.engine} testID={`engine-${e.id}`}>
+                <View style={st.engineTop}>
+                  <View style={st.order}>
+                    <Pressable
+                      onPress={() => move(i, i - 1)}
+                      disabled={i === 0}
+                      hitSlop={6}
+                      accessibilityLabel={`Subir ${meta.label}`}
+                      testID={`engine-up-${e.id}`}
+                    >
+                      <Ionicons
+                        name="chevron-up"
+                        size={18}
+                        color={i === 0 ? colors.faint : colors.muted}
                       />
-                    ) : null}
+                    </Pressable>
+                    <Pressable
+                      onPress={() => move(i, i + 1)}
+                      disabled={i === engines.length - 1}
+                      hitSlop={6}
+                      accessibilityLabel={`Descer ${meta.label}`}
+                      testID={`engine-down-${e.id}`}
+                    >
+                      <Ionicons
+                        name="chevron-down"
+                        size={18}
+                        color={i === engines.length - 1 ? colors.faint : colors.muted}
+                      />
+                    </Pressable>
                   </View>
-                </View>
-                <Switch
-                  value={e.enabled}
-                  disabled={!canEnable}
-                  onValueChange={(v) => patch(e.id, { enabled: v })}
-                  trackColor={{ false: colors.active, true: colors.accent }}
-                  thumbColor={e.enabled ? '#ffffff' : colors.muted}
-                  accessibilityLabel={`Habilitar ${meta.label}`}
-                  testID={`engine-toggle-${e.id}`}
-                />
-              </View>
-              {isApiEngine(e.id) ? (
-                <Pressable
-                  onPress={() => router.push(treeHref('/settings', ['web', e.id]))}
-                  style={({ pressed }) => [st.extra, st.link, pressed && { opacity: 0.6 }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Ajustes de ${meta.label}`}
-                  testID={`engine-open-${e.id}`}
-                >
-                  <Ionicons
-                    name="key-outline"
-                    size={14}
-                    color={e.keyMask || e.hasKey ? colors.success : colors.warning}
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <View style={st.titleLine}>
+                      <Text style={st.name}>{meta.label}</Text>
+                      <HelpButton title={meta.label} testID={`engine-help-${e.id}`}>
+                        {meta.description}
+                      </HelpButton>
+                      {e.id === firstEnabled ? (
+                        <Chip label="principal" tone="accent" testID={`engine-primary-${e.id}`} />
+                      ) : null}
+                      {e.desktopOnly ? (
+                        <Chip
+                          label="só no computador"
+                          detail="O celular pula este buscador."
+                          testID={`engine-desktop-${e.id}`}
+                        />
+                      ) : null}
+                    </View>
+                  </View>
+                  <Switch
+                    value={e.enabled}
+                    disabled={!canEnable}
+                    onValueChange={(v) => patch(e.id, { enabled: v })}
+                    accessibilityLabel={`Habilitar ${meta.label}`}
+                    testID={`engine-toggle-${e.id}`}
                   />
-                  <Text style={st.keyText} numberOfLines={1}>
-                    {[
-                      e.keyMask || e.hasKey ? (e.keyMask ?? '••••') : 'Sem chave · Informar',
-                      e.options.maxResults ? `${e.options.maxResults} resultados` : null,
-                      e.id === 'tavily'
-                        ? e.options.depth === 'basic'
-                          ? 'básica'
-                          : 'avançada'
-                        : null
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={16} color={colors.subtle} />
-                </Pressable>
-              ) : null}
-            </View>
+                </View>
+                {isApiEngine(e.id) ? (
+                  <Pressable
+                    onPress={() => router.push(treeHref('/settings', ['web', e.id]))}
+                    style={({ pressed }) => [st.extra, st.link, pressed && { opacity: 0.6 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ajustes de ${meta.label}`}
+                    testID={`engine-open-${e.id}`}
+                  >
+                    <Ionicons
+                      name="key-outline"
+                      size={16}
+                      color={e.keyMask || e.hasKey ? colors.success : colors.warning}
+                    />
+                    <Text style={st.keyText} numberOfLines={1}>
+                      {[
+                        e.keyMask || e.hasKey ? (e.keyMask ?? '••••') : 'Sem chave · Informar',
+                        e.options.maxResults ? `${e.options.maxResults} resultados` : null,
+                        e.id === 'tavily'
+                          ? e.options.depth === 'basic'
+                            ? 'básica'
+                            : 'avançada'
+                          : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                  </Pressable>
+                ) : null}
+              </View>
+            </Fragment>
           )
         })}
       </Card>
@@ -238,7 +261,7 @@ export function WebSections({ part }: { part: WebPart }) {
         <Banner tone="warning">Nenhum buscador habilitado aqui — o web_search vai falhar.</Banner>
       ) : null}
 
-      <Card>
+      <Group>
         <NumberField
           label="Intervalo mínimo entre pesquisas"
           value={interval}
@@ -251,7 +274,7 @@ export function WebSections({ part }: { part: WebPart }) {
           help="Espera entre uma pesquisa e a próxima (evita captcha e limite de uso)."
           testID="web-interval"
         />
-      </Card>
+      </Group>
     </>
   )
 }
@@ -334,15 +357,22 @@ function KeyEditor({
   )
 }
 
-const st = StyleSheet.create({
-  engine: { padding: spacing.md, gap: spacing.sm },
-  sep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  engineTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+const useStyles = makeStyles((c) => ({
+  engine: {
+    paddingLeft: spacing.md,
+    paddingRight: spacing.lg,
+    paddingVertical: spacing.md,
+    gap: spacing.sm,
+    minHeight: 56
+  },
+  engineTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   order: { gap: 2 },
   titleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  name: { color: colors.fg, fontSize: 15, fontWeight: '500' },
-  extra: { paddingLeft: 26, gap: 4 },
+  name: { color: c.fg, fontSize: 16 },
+  extra: { paddingLeft: 30, gap: 4 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
-  keyLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  keyText: { flex: 1, color: colors.muted, fontSize: 13, fontFamily: 'monospace' }
-})
+  keyLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  keyText: { flex: 1, color: c.subtle, fontSize: 14 },
+  // mono só na chave mascarada (o que se confere/copia)
+  mono: { fontFamily: 'monospace', color: c.fg }
+}))

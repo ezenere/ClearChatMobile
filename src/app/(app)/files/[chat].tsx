@@ -4,15 +4,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View
-} from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fileExtOf, kindFromName } from '@shared/fileViewer'
 import type { RemoteDirResult, RemoteFsEntry } from '@shared/remoteFs'
@@ -21,10 +13,10 @@ import { formatBytes } from '@/remote/files'
 import { joinHost } from '@/remote/hostPaths'
 import { remote } from '@/remote/react'
 import type { IconName } from '@/ui/Button'
-import { colors } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 function fileIcon(e: RemoteFsEntry): IconName {
-  if (e.kind === 'dir') return 'folder'
+  if (e.kind === 'dir') return 'folder-outline'
   const k = kindFromName(e.name)
   if (k === 'image') return 'image-outline'
   if (k === 'pdf') return 'document-text-outline'
@@ -38,6 +30,9 @@ export default function HostFiles() {
   const { chat, path = '' } = useLocalSearchParams<{ chat: string; path?: string }>()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const st = useStyles()
+  const theme = useTheme()
+  const { colors } = theme
   const [res, setRes] = useState<RemoteDirResult | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const host = remote.hostName(chat)
@@ -58,17 +53,17 @@ export default function HostFiles() {
   const title = atRoot ? 'Arquivos do host' : (path.split(/[\\/]/).filter(Boolean).pop() ?? path)
 
   return (
-    <View style={st.root} testID="screen-host-files">
-      <View style={[st.header, { paddingTop: insets.top + 4 }]}>
+    <View style={[st.root, { paddingTop: insets.top }]} testID="screen-host-files">
+      <View style={st.header}>
         <Pressable
           onPress={() => router.back()}
-          hitSlop={10}
-          style={st.iconBtn}
+          hitSlop={8}
+          style={({ pressed }) => [st.back, pressed && { backgroundColor: colors.hover }]}
           accessibilityLabel="Voltar"
         >
           <Ionicons name="chevron-back" size={24} color={colors.fg} />
         </Pressable>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={st.headText}>
           <Text style={st.title} numberOfLines={1}>
             {title}
           </Text>
@@ -78,154 +73,201 @@ export default function HostFiles() {
           </Text>
         </View>
       </View>
-      {!res ? (
-        <View style={st.center}>
-          <ActivityIndicator color={colors.accentStrong} />
-          <Text style={st.muted}>Pedindo a lista ao {host}…</Text>
-        </View>
-      ) : !res.ok ? (
-        <View style={st.center} testID="files-error">
-          <Ionicons
-            name={
-              res.reason === 'host-offline'
-                ? 'power-outline'
-                : res.reason === 'denied'
-                  ? 'lock-closed-outline'
-                  : 'alert-circle-outline'
-            }
-            size={30}
-            color={colors.subtle}
-          />
-          <Text style={st.errText}>{res.message}</Text>
-          <Pressable onPress={() => void load()} style={st.retry} testID="files-retry">
-            <Text style={st.link}>Tentar de novo</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FlatList
-          data={res.entries}
-          keyExtractor={(e) => `${e.kind}:${e.name}`}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              tintColor={colors.accentStrong}
-              colors={[colors.accent]}
-              progressBackgroundColor={colors.elevated}
-              onRefresh={() => {
-                setRefreshing(true)
-                void load().finally(() => setRefreshing(false))
-              }}
-            />
-          }
-          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
-          ListHeaderComponent={
-            <View style={st.note}>
+      <View style={st.sheet}>
+        {!res ? (
+          <View style={st.center}>
+            <ActivityIndicator color={colors.subtle} />
+            <Text style={st.muted}>Pedindo a lista ao {host}…</Text>
+          </View>
+        ) : !res.ok ? (
+          <View style={st.center} testID="files-error">
+            <View style={st.tile}>
               <Ionicons
-                name={res.confine ? 'shield-checkmark-outline' : 'warning-outline'}
-                size={13}
+                name={
+                  res.reason === 'host-offline'
+                    ? 'power-outline'
+                    : res.reason === 'denied'
+                      ? 'lock-closed-outline'
+                      : 'alert-circle-outline'
+                }
+                size={26}
                 color={colors.subtle}
               />
-              <Text style={st.noteText} numberOfLines={2}>
-                {res.confine
-                  ? `Raiz do chat no ${host}: ${res.root}`
-                  : `Sem confinamento à raiz (${res.root})`}
-              </Text>
             </View>
-          }
-          ListEmptyComponent={
-            <Text style={[st.muted, { textAlign: 'center', marginTop: 40 }]}>Pasta vazia.</Text>
-          }
-          ListFooterComponent={
-            res.truncated ? (
-              <Text style={[st.muted, { padding: 16 }]}>
-                Pasta com entradas demais — só as primeiras aparecem.
-              </Text>
-            ) : undefined
-          }
-          renderItem={({ item }) => (
+            <Text style={st.errText}>{res.message}</Text>
             <Pressable
-              testID={`file-${item.name}`}
-              onPress={() =>
-                item.kind === 'dir'
-                  ? router.push({
-                      pathname: '/files/[chat]',
-                      params: { chat, path: joinHost(res.dir, item.name) }
-                    })
-                  : router.push({
-                      pathname: '/file/[chat]',
-                      params: {
-                        chat,
-                        path: joinHost(res.dir, item.name),
-                        name: item.name,
-                        root: res.root
-                      }
-                    })
-              }
-              style={({ pressed }) => [st.item, pressed && { backgroundColor: colors.hover }]}
+              onPress={() => void load()}
+              style={({ pressed }) => [st.retry, pressed && { opacity: 0.6 }]}
+              testID="files-retry"
             >
-              <Ionicons
-                name={fileIcon(item)}
-                size={21}
-                color={item.kind === 'dir' ? colors.accentStrong : colors.muted}
+              <Text style={st.link}>Tentar de novo</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <FlatList
+            data={res.entries}
+            keyExtractor={(e) => `${e.kind}:${e.name}`}
+            extraData={theme.version}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                tintColor={colors.accentStrong}
+                colors={[colors.accent]}
+                progressBackgroundColor={colors.elevated}
+                onRefresh={() => {
+                  setRefreshing(true)
+                  void load().finally(() => setRefreshing(false))
+                }}
               />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={st.name} numberOfLines={1}>
-                  {item.name}
-                </Text>
-                <Text style={st.meta}>
-                  {[
-                    item.kind === 'file' && item.size !== undefined && formatBytes(item.size),
-                    item.mtime && relativeTime(item.mtime)
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || (item.kind === 'dir' ? 'pasta' : '')}
+            }
+            contentContainerStyle={{ paddingTop: spacing.xs, paddingBottom: insets.bottom + 16 }}
+            ListHeaderComponent={
+              <View style={st.note}>
+                <Ionicons
+                  name={res.confine ? 'shield-checkmark-outline' : 'warning-outline'}
+                  size={16}
+                  color={colors.subtle}
+                />
+                <Text style={st.noteText} numberOfLines={2}>
+                  {res.confine
+                    ? `Raiz do chat no ${host}: ${res.root}`
+                    : `Sem confinamento à raiz (${res.root})`}
                 </Text>
               </View>
-              {item.kind === 'dir' ? (
-                <Ionicons name="chevron-forward" size={16} color={colors.faint} />
-              ) : null}
-            </Pressable>
-          )}
-        />
-      )}
+            }
+            ListEmptyComponent={
+              <Text style={[st.muted, { textAlign: 'center', marginTop: 40 }]}>Pasta vazia.</Text>
+            }
+            ListFooterComponent={
+              res.truncated ? (
+                <Text style={[st.muted, { padding: 16 }]}>
+                  Pasta com entradas demais — só as primeiras aparecem.
+                </Text>
+              ) : undefined
+            }
+            renderItem={({ item }) => (
+              <Pressable
+                testID={`file-${item.name}`}
+                onPress={() =>
+                  item.kind === 'dir'
+                    ? router.push({
+                        pathname: '/files/[chat]',
+                        params: { chat, path: joinHost(res.dir, item.name) }
+                      })
+                    : router.push({
+                        pathname: '/file/[chat]',
+                        params: {
+                          chat,
+                          path: joinHost(res.dir, item.name),
+                          name: item.name,
+                          root: res.root
+                        }
+                      })
+                }
+                style={({ pressed }) => [st.item, pressed && { backgroundColor: colors.hover }]}
+              >
+                <View style={st.itemIcon}>
+                  <Ionicons name={fileIcon(item)} size={18} color={colors.subtle} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={st.name} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <Text style={st.meta}>
+                    {[
+                      item.kind === 'file' && item.size !== undefined && formatBytes(item.size),
+                      item.mtime && relativeTime(item.mtime)
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || (item.kind === 'dir' ? 'pasta' : '')}
+                  </Text>
+                </View>
+                {item.kind === 'dir' ? (
+                  <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                ) : null}
+              </Pressable>
+            )}
+          />
+        )}
+      </View>
     </View>
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+const useStyles = makeStyles((c) => ({
+  // moldura (barra de status + cabeçalho) e a folha (DESIGN §4)
+  root: { flex: 1, backgroundColor: c.frame },
+  sheet: {
+    flex: 1,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    overflow: 'hidden'
+  },
   header: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm
   },
-  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { color: colors.fg, fontSize: 16.5, fontWeight: '600' },
-  sub: { color: colors.subtle, fontSize: 11.5 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 32 },
-  muted: { color: colors.subtle, fontSize: 13.5 },
-  errText: { color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  back: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  headText: { flex: 1, gap: 1, paddingHorizontal: spacing.xs, paddingRight: spacing.md },
+  title: { color: c.fg, fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  sub: { color: c.subtle, fontSize: 13, lineHeight: 17 },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    padding: spacing.xxl
+  },
+  tile: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  muted: { color: c.subtle, fontSize: 14 },
+  errText: { color: c.muted, fontSize: 15, textAlign: 'center', lineHeight: 21 },
   retry: { padding: 10 },
-  link: { color: colors.accentStrong, fontSize: 14.5, fontWeight: '500' },
+  link: { color: c.accentStrong, fontSize: 15, fontWeight: '500' },
   note: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 10
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg + spacing.xs,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm
   },
-  noteText: { flex: 1, color: colors.subtle, fontSize: 12 },
+  noteText: { flex: 1, color: c.subtle, fontSize: 13, lineHeight: 18 },
+  // linha sem borda: tile de ícone neutro, nome 16, metadado 13; pressionado `hover` raio 12
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 11
+    gap: spacing.md,
+    minHeight: 56,
+    marginHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md
   },
-  name: { color: colors.fg, fontSize: 15 },
-  meta: { color: colors.faint, fontSize: 12 }
-})
+  itemIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  name: { color: c.fg, fontSize: 16 },
+  meta: { color: c.subtle, fontSize: 13 }
+}))

@@ -1,21 +1,23 @@
-// Peças pequenas da conversa (estilo do desktop): copiar, hora, pílula do dia, seletor de versão
-// ‹ i/n ›, cartão recolhível e bloco monoespaçado com "mostrar tudo".
+// Peças pequenas da conversa (DESIGN.md §6): copiar, hora, separador de dia, seletor de versão
+// ‹ i/n ›, o PASSO recolhível (sem caixa: cabeçalho de 36 px + corpo recuado com uma linha de 1 px à
+// esquerda; só o passo que pede algo tem moldura de aviso) e o bloco monoespaçado com "mostrar tudo".
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Clipboard from 'expo-clipboard'
 import { memo, useState, type ReactNode } from 'react'
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
+  type AccessibilityRole,
+  type AccessibilityState,
   type StyleProp,
   type ViewStyle
 } from 'react-native'
 import type { SiblingInfo } from '@shared/branches'
 import { formatTime } from '@vendor/renderer/dates'
 import type { IconName } from '@/ui/Button'
-import { colors, font, radius } from '@/ui/theme'
+import { alpha, font, makeStyles, radius, useTheme } from '@/ui/theme'
 
 export function CopyButton({
   text,
@@ -28,6 +30,8 @@ export function CopyButton({
   compact?: boolean
   testID?: string
 }) {
+  const s = useStyles()
+  const { colors } = useTheme()
   const [done, setDone] = useState(false)
   return (
     <Pressable
@@ -41,7 +45,11 @@ export function CopyButton({
           setTimeout(() => setDone(false), 1400)
         })
       }}
-      style={({ pressed }) => [s.copy, pressed && { backgroundColor: colors.hover }]}
+      style={({ pressed }) => [
+        s.copy,
+        compact && s.copyCompact,
+        pressed && { backgroundColor: colors.hover }
+      ]}
     >
       <Ionicons
         name={done ? 'checkmark' : 'copy-outline'}
@@ -54,6 +62,7 @@ export function CopyButton({
 }
 
 export function MsgTime({ ts, style }: { ts: number; style?: StyleProp<ViewStyle> }) {
+  const s = useStyles()
   return (
     <View style={style}>
       <Text style={s.time}>{formatTime(ts)}</Text>
@@ -61,12 +70,12 @@ export function MsgTime({ ts, style }: { ts: number; style?: StyleProp<ViewStyle
   )
 }
 
+/** Separador de dia: centralizado, 13 `subtle`, sem linhas laterais. */
 export function DayPill({ label }: { label: string }) {
+  const s = useStyles()
   return (
     <View style={s.dayRow} testID="day-separator">
-      <View style={s.dayPill}>
-        <Text style={s.dayText}>{label}</Text>
-      </View>
+      <Text style={s.dayText}>{label}</Text>
     </View>
   )
 }
@@ -82,6 +91,8 @@ export const BranchSwitcher = memo(function BranchSwitcher({
   /** A tela está numa versão escolhida aqui (não sincronizada). */
   local?: boolean
 }) {
+  const s = useStyles()
+  const { colors } = useTheme()
   const btn = (id: string | null, icon: IconName, label: string, testID: string) => (
     <Pressable
       testID={testID}
@@ -96,7 +107,7 @@ export const BranchSwitcher = memo(function BranchSwitcher({
         !id && { opacity: 0.35 }
       ]}
     >
-      <Ionicons name={icon} size={15} color={colors.muted} />
+      <Ionicons name={icon} size={16} color={colors.subtle} />
     </Pressable>
   )
   return (
@@ -114,12 +125,116 @@ export const BranchSwitcher = memo(function BranchSwitcher({
   )
 })
 
-/** Cartão com cabeçalho tocável que abre/fecha o corpo (tool, raciocínio, resumo…). */
-export function Collapsible({
+// ---------------- passos ----------------
+
+/**
+ * Cabeçalho de um passo (DESIGN §6): 36 px, chevron 14 que gira (`open` indefinido = sem chevron),
+ * ícone 16, nome 14/500 `fg`, resumo 14 `subtle` (mono só no comando), estado à direita;
+ * pressionado `hover` raio 8. Sem `onPress` = cabeçalho fixo (sem toque).
+ */
+export function StepHead({
+  open,
+  onPress,
   icon,
-  iconColor = colors.muted,
   title,
   summary,
+  mono,
+  right,
+  testID,
+  hitSlop,
+  accessibilityRole,
+  accessibilityState,
+  accessibilityLabel
+}: {
+  open?: boolean
+  onPress?: () => void
+  icon: ReactNode
+  title: ReactNode
+  summary?: ReactNode
+  /** Resumo monoespaçado (comando, caminho, padrão). */
+  mono?: boolean
+  right?: ReactNode
+  testID?: string
+  hitSlop?: number
+  accessibilityRole?: AccessibilityRole
+  accessibilityState?: AccessibilityState
+  accessibilityLabel?: string
+}) {
+  const s = useStyles()
+  const { colors } = useTheme()
+  const inner = (
+    <>
+      {open !== undefined ? (
+        <Ionicons
+          name="chevron-forward"
+          size={14}
+          color={colors.faint}
+          style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}
+        />
+      ) : null}
+      {icon}
+      <Text style={[s.stepName, !summary && s.stepNameFill]} numberOfLines={1}>
+        {title}
+      </Text>
+      {summary ? (
+        <Text style={[s.stepSum, mono && s.stepSumMono]} numberOfLines={1}>
+          {summary}
+        </Text>
+      ) : null}
+      {right}
+    </>
+  )
+  if (!onPress)
+    return (
+      <View style={s.stepHead} testID={testID}>
+        {inner}
+      </View>
+    )
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={hitSlop}
+      testID={testID}
+      accessibilityRole={accessibilityRole}
+      accessibilityState={accessibilityState}
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [s.stepHead, pressed && { backgroundColor: colors.hover }]}
+    >
+      {inner}
+    </Pressable>
+  )
+}
+
+/** Corpo de um passo: recuado sob o chevron, com a linha de 1 px `border` à esquerda. */
+export function StepBody({
+  children,
+  framed,
+  testID
+}: {
+  children: ReactNode
+  /** Dentro da moldura de aviso: sem a linha lateral (nada repete borda). */
+  framed?: boolean
+  testID?: string
+}) {
+  const s = useStyles()
+  return (
+    <View style={[s.stepBody, framed && s.stepBodyFramed]} testID={testID}>
+      {children}
+    </View>
+  )
+}
+
+/**
+ * Passo recolhível (tool, subagente, memória, pergunta…): sem caixa. `tone="warning"` = o passo
+ * PEDE algo (aprovação, pergunta pendente): a única moldura — fundo de aviso 8% + anel 30%, raio 16.
+ * `tone="danger"`/`"accent"` só tingem o ícone.
+ */
+export function Collapsible({
+  icon,
+  iconColor,
+  title,
+  summary,
+  mono,
   right,
   children,
   open,
@@ -132,75 +247,70 @@ export function Collapsible({
   iconColor?: string
   title: string
   summary?: string
+  /** Resumo monoespaçado (comando, caminho). */
+  mono?: boolean
   right?: ReactNode
   children?: ReactNode
   open: boolean
   onToggle: () => void
   tone?: 'warning' | 'danger' | 'accent'
-  /** Sempre visível sob o cabeçalho (ex.: faixa de negada, corpo do delegate). */
+  /** Sempre visível sob o cabeçalho (ex.: linha de negada, tarefa do delegate). */
   below?: ReactNode
   testID?: string
 }) {
-  const border =
-    tone === 'warning'
-      ? 'rgba(245, 181, 68, 0.35)'
-      : tone === 'danger'
-        ? 'rgba(248, 113, 113, 0.3)'
-        : tone === 'accent'
-          ? colors.accentBorder
-          : colors.border
+  const s = useStyles()
+  const { colors } = useTheme()
+  const asking = tone === 'warning'
+  const ic =
+    iconColor ??
+    (tone === 'danger' ? colors.danger : tone === 'accent' ? colors.accentStrong : colors.subtle)
+  const hasBody = !!below || (open && children != null)
   return (
-    <View style={[s.card, { borderColor: border }]} testID={testID}>
-      <Pressable
+    <View style={[s.step, asking && s.stepAsk]} testID={testID}>
+      <StepHead
+        open={open}
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={title}
-        style={({ pressed }) => [
-          s.cardHead,
-          pressed && { backgroundColor: 'rgba(255,255,255,0.03)' }
-        ]}
-      >
-        <Ionicons
-          name="chevron-forward"
-          size={13}
-          color={colors.faint}
-          style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}
-        />
-        <Ionicons name={icon} size={14} color={iconColor} />
-        <Text style={s.cardTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        {summary ? (
-          <Text style={s.cardSummary} numberOfLines={1}>
-            {summary}
-          </Text>
-        ) : (
-          <View style={{ flex: 1 }} />
-        )}
-        {right}
-      </Pressable>
-      {below}
-      {open ? <View style={s.cardBody}>{children}</View> : null}
+        icon={<Ionicons name={icon} size={16} color={ic} />}
+        title={title}
+        summary={summary}
+        mono={mono}
+        right={right}
+      />
+      {hasBody ? (
+        <StepBody framed={asking}>
+          {below}
+          {open ? children : null}
+        </StepBody>
+      ) : null}
     </View>
   )
 }
 
 const MAX_CHARS = 6000
 
-/** Bloco monoespaçado (argumentos, resultados) com cópia e "mostrar tudo" para textos longos. */
+/**
+ * Bloco monoespaçado (argumentos, resultados): rótulo 12 `subtle` + Copiar e um bloco de um tom só
+ * (`control`, raio 12, sem borda; mono 12.5/18, até 220 px, rola). `tone="hover"` = sobre folha de
+ * baixo/diálogo (`elevated`), onde `control` some. "Mostrar tudo" para textos longos.
+ */
 export function MonoBlock({
   label,
   text,
   wrap = true,
+  tone = 'control',
   testID
 }: {
   label?: string
   text: string
   /** false = linhas longas rolam na horizontal (código). */
   wrap?: boolean
+  tone?: 'control' | 'hover'
   testID?: string
 }) {
+  const s = useStyles()
   const [all, setAll] = useState(false)
   const long = text.length > MAX_CHARS
   const shown = long && !all ? `${text.slice(0, MAX_CHARS)}\n…` : text
@@ -219,15 +329,20 @@ export function MonoBlock({
           <CopyButton text={text} />
         </View>
       ) : null}
-      <View style={s.pre}>
+      <ScrollView
+        style={[s.pre, tone === 'hover' && s.preHover]}
+        contentContainerStyle={s.preContent}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+      >
         {wrap ? (
           body
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}>
             {body}
           </ScrollView>
         )}
-      </View>
+      </ScrollView>
       {long ? (
         <Pressable onPress={() => setAll((a) => !a)} hitSlop={6}>
           <Text style={s.more}>
@@ -241,80 +356,103 @@ export function MonoBlock({
   )
 }
 
-export const s = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   copy: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
+    height: 28,
+    paddingHorizontal: 8,
     borderRadius: radius.sm
   },
-  copyText: { color: colors.subtle, fontSize: 11.5 },
-  time: { color: colors.faint, fontSize: 11, fontVariant: ['tabular-nums'] },
-  dayRow: { alignItems: 'center', paddingVertical: 10 },
-  dayPill: {
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(23,23,30,0.92)',
-    paddingHorizontal: 10,
-    paddingVertical: 3
+  copyCompact: { width: 28, paddingHorizontal: 0, justifyContent: 'center' },
+  copyText: { color: c.subtle, fontSize: 12 },
+  time: { color: c.subtle, fontSize: 12, fontVariant: ['tabular-nums'] },
+  dayRow: {
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    marginBottom: 12
   },
-  dayText: { color: colors.muted, fontSize: 11, fontWeight: '500' },
+  dayText: { color: c.subtle, fontSize: 13 },
   branch: { flexDirection: 'row', alignItems: 'center', gap: 1 },
   branchBtn: {
-    width: 26,
-    height: 26,
+    width: 28,
+    height: 28,
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center'
   },
   branchText: {
-    color: colors.subtle,
+    color: c.subtle,
     fontSize: 12,
-    fontFamily: font.mono,
-    minWidth: 30,
+    fontVariant: ['tabular-nums'],
+    minWidth: 28,
     textAlign: 'center'
   },
-  card: {
-    marginVertical: 5,
-    borderRadius: 12,
+  // passo: sem caixa; o cabeçalho avança 8 px na margem para o ícone alinhar com o texto
+  step: { marginVertical: 2 },
+  stepAsk: {
+    marginVertical: 6,
+    marginHorizontal: -8,
+    padding: 4,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    backgroundColor: 'rgba(16,16,21,0.7)',
-    overflow: 'hidden'
+    borderColor: alpha(c.warning, 30),
+    backgroundColor: alpha(c.warning, 8)
   },
-  cardHead: {
-    minHeight: 40,
+  stepHead: {
+    minHeight: 36,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 11
+    marginHorizontal: -8,
+    paddingHorizontal: 8,
+    borderRadius: radius.sm
   },
-  cardTitle: {
-    color: 'rgba(230,230,234,0.92)',
-    fontSize: 13,
+  stepName: {
+    color: c.fg,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '500',
     flexShrink: 0,
-    maxWidth: '55%'
+    maxWidth: '60%'
   },
-  cardSummary: {
-    flex: 1,
-    color: colors.subtle,
-    fontSize: 12,
-    fontFamily: font.mono
+  stepNameFill: { flex: 1, flexShrink: 1, maxWidth: undefined },
+  stepSum: { flex: 1, color: c.subtle, fontSize: 14, lineHeight: 20 },
+  stepSumMono: { fontFamily: font.mono, fontSize: 13 },
+  stepBody: {
+    gap: 8,
+    marginTop: 2,
+    marginBottom: 6,
+    marginLeft: 7,
+    paddingLeft: 12,
+    paddingVertical: 4,
+    borderLeftWidth: 1,
+    borderLeftColor: c.border
   },
-  cardBody: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  section: { paddingHorizontal: 12, paddingVertical: 9, gap: 6 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionLabel: { color: colors.subtle, fontSize: 11.5, fontWeight: '500', flex: 1 },
-  pre: {
-    backgroundColor: 'rgba(11,11,15,0.7)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8
+  stepBodyFramed: {
+    marginTop: 0,
+    marginBottom: 0,
+    marginLeft: 0,
+    paddingHorizontal: 8,
+    paddingTop: 2,
+    paddingBottom: 6,
+    borderLeftWidth: 0
   },
-  mono: { color: 'rgba(230,230,234,0.85)', fontFamily: font.mono, fontSize: 12, lineHeight: 18 },
-  empty: { color: colors.faint, fontStyle: 'italic' },
-  more: { color: colors.accentStrong, fontSize: 12.5, paddingTop: 2 }
-})
+  section: { gap: 4 },
+  sectionHead: {
+    minHeight: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
+  },
+  sectionLabel: { color: c.subtle, fontSize: 12, flex: 1 },
+  pre: { maxHeight: 220, backgroundColor: c.control, borderRadius: radius.md },
+  preHover: { backgroundColor: c.hover },
+  preContent: { paddingHorizontal: 12, paddingVertical: 8 },
+  mono: { color: c.muted, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
+  empty: { color: c.faint, fontStyle: 'italic' },
+  more: { color: c.accentStrong, fontSize: 13, fontWeight: '500', paddingTop: 2 }
+}))

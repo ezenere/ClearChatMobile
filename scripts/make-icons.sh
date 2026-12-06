@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Gera os ícones do app e as imagens da loja a partir dos SVGs de assets/brand/ (rsvg-convert + ImageMagick).
+# Os SVGs do ícone (prisma, o mesmo do desktop) saem de scripts/brand-svgs.py.
 #
 #   scripts/make-icons.sh [pasta-da-loja]     padrão da loja: dist/store
 #
@@ -19,9 +20,9 @@ mkdir -p "$STORE"
 png() { rsvg-convert -w "$2" -h "$3" "$B/$1.svg"; }   # SVG → PNG na saída padrão
 opaque() { magick - -background "$1" -alpha remove -alpha off -type TrueColor "$2"; }
 
-png icon 1024 1024 | opaque '#6a4be0' "$I/icon.png"
+png icon 1024 1024 | opaque '#eef8f3' "$I/icon.png"
 png adaptive-foreground 1024 1024 > "$I/adaptive-foreground.png"
-png adaptive-background 1024 1024 | opaque '#6a4be0' "$I/adaptive-background.png"
+png adaptive-background 1024 1024 | opaque '#eef8f3' "$I/adaptive-background.png"
 png adaptive-monochrome 1024 1024 > "$I/adaptive-monochrome.png"
 png splash-icon 1024 1024 > "$I/splash-icon.png"
 png icon 512 512 | magick - -alpha set -type TrueColorAlpha "PNG32:$STORE/play-icon-512.png"   # a Play pede PNG de 32 bits

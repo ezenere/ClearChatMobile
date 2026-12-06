@@ -6,8 +6,8 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "clearchat",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0b0b0f",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0d0d0d",
     "ios": {
       "bundleIdentifier": "com.ezenere.clearchat",
       "buildNumber": "1",
@@ -27,7 +27,7 @@
         "foregroundImage": "./assets/images/adaptive-foreground.png",
         "backgroundImage": "./assets/images/adaptive-background.png",
         "monochromeImage": "./assets/images/adaptive-monochrome.png",
-        "backgroundColor": "#6a4be0"
+        "backgroundColor": "#eef8f3"
       },
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
@@ -41,7 +41,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0b0b0f",
+          "backgroundColor": "#0d0d0d",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 120
         }
@@ -86,7 +86,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#6a4be0",
+          "color": "#904fcc",
           "enableRemoteNotifications": false
         }
       ],

@@ -7,11 +7,13 @@ import { FlatList, Platform, StyleSheet, Text, View } from 'react-native'
 import { argon2BackendName } from '@/platform/argon2Backend'
 import { installedPolyfills } from '@/platform/install'
 import { allCases, runBenchmarks, runCase, type Bench, type CaseResult } from '@/selftest/runner'
-import { colors, font, radius, spacing } from '@/ui/theme'
+import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 type Phase = 'running' | 'bench' | 'done'
 
 export default function SelfTest() {
+  const styles = useStyles()
+  const { colors } = useTheme()
   const [results, setResults] = useState<CaseResult[]>([])
   const [bench, setBench] = useState<Bench[]>([])
   const [phase, setPhase] = useState<Phase>('running')
@@ -123,31 +125,31 @@ export default function SelfTest() {
   )
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, padding: spacing.md, gap: spacing.md },
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.bg, padding: spacing.md, gap: spacing.md },
   summary: {
-    backgroundColor: colors.surface,
+    backgroundColor: c.surface,
     borderWidth: 1,
     borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.xs
   },
   status: { fontSize: 20, fontWeight: '600' },
-  counts: { color: colors.fg, fontSize: 15 },
-  muted: { color: colors.muted, fontSize: 12 },
-  bench: { color: colors.accentStrong, fontSize: 12, fontFamily: font.mono },
+  counts: { color: c.fg, fontSize: 15 },
+  muted: { color: c.muted, fontSize: 12 },
+  bench: { color: c.accentStrong, fontSize: 12, fontFamily: font.mono },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
     paddingVertical: spacing.xs,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+    borderBottomColor: c.border
   },
   mark: { width: 16, fontSize: 14, fontWeight: '700' },
   rowText: { flex: 1 },
-  caseName: { color: colors.fg, fontSize: 12 },
-  suite: { color: colors.subtle },
-  error: { color: colors.danger, fontSize: 11, fontFamily: font.mono, marginTop: 2 },
-  ms: { color: colors.faint, fontSize: 11, fontFamily: font.mono }
-})
+  caseName: { color: c.fg, fontSize: 12 },
+  suite: { color: c.subtle },
+  error: { color: c.danger, fontSize: 11, fontFamily: font.mono, marginTop: 2 },
+  ms: { color: c.faint, fontSize: 11, fontFamily: font.mono }
+}))

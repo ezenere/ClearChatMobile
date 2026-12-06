@@ -8,11 +8,12 @@
 // A tela volta sozinha; a linha "CLEARCHAT_FAKEMIC ..." sai no log do Metro/logcat.
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { colors } from '@/ui/theme'
+import { Text, View } from 'react-native'
+import { makeStyles } from '@/ui/theme'
 import { fakeMicEnabled, injectFakeMic, setFakeMicEnabled, setFakeMicPoll } from '@/voice/native'
 
 export default function FakeMic() {
+  const st = useStyles()
   const { on, play, poll } = useLocalSearchParams<{ on?: string; play?: string; poll?: string }>()
   const router = useRouter()
   const [line, setLine] = useState('…')
@@ -42,7 +43,7 @@ export default function FakeMic() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  text: { color: colors.muted, fontSize: 13 }
-})
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
+  text: { color: c.muted, fontSize: 13 }
+}))

@@ -3,10 +3,11 @@
 // igual ao valor herdado (da persona ou do padrão global). Sem override a ★ aparece selecionada;
 // tocar na ★ remove o override (segue herdando); outra opção fixa o valor neste nível. Nunca uma
 // opção "Padrão"/"herdar" separada duplicando o padrão. Regra pura em `inherit.ts`.
+// Visual: o segmentado de Configurações (`Segmented` de ./ui — trilho `hover`, sem borda).
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { Chip } from '@/ui/Help'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, useTheme } from '@/ui/theme'
 import { inheritPick, inheritShown, inheritValueKey } from './inherit'
 
 export interface InheritOption<T> {
@@ -36,6 +37,8 @@ export function InheritChoice<T extends string | boolean>({
   onChange: (v: T | null) => void
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const shown = inheritShown(value ?? null, inherited)
   return (
     <View>
@@ -68,9 +71,9 @@ export function InheritChoice<T extends string | boolean>({
               {star ? (
                 <Ionicons
                   name="star"
-                  size={10}
-                  color={on ? colors.accentStrong : colors.subtle}
-                  style={{ marginLeft: 3 }}
+                  size={11}
+                  color={on ? colors.accentStrong : colors.faint}
+                  style={st.star}
                 />
               ) : null}
             </Pressable>
@@ -94,13 +97,11 @@ export function InheritChoice<T extends string | boolean>({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c, t) => ({
   seg: {
     flexDirection: 'row',
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
+    backgroundColor: c.hover,
     padding: 3,
     gap: 3
   },
@@ -109,12 +110,25 @@ const st = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
+    minHeight: 34,
+    paddingVertical: 6,
     paddingHorizontal: 4,
-    borderRadius: radius.sm
+    borderRadius: 9
   },
-  on: { backgroundColor: colors.active },
-  text: { color: colors.subtle, fontSize: 13, fontWeight: '500' },
-  textOn: { color: colors.fg },
-  source: { flexDirection: 'row', marginTop: 5 }
-})
+  // selecionado = o do `Segmented` (escuro: `active`; claro: `surface` com sombra leve)
+  on:
+    t.scheme === 'dark'
+      ? { backgroundColor: c.active }
+      : {
+          backgroundColor: c.surface,
+          shadowColor: '#000',
+          shadowOpacity: 0.08,
+          shadowRadius: 3,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1
+        },
+  text: { color: c.muted, fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  textOn: { color: c.fg },
+  star: { marginLeft: 4 },
+  source: { flexDirection: 'row', marginTop: 6 }
+}))

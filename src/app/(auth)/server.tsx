@@ -14,7 +14,7 @@ import { Button } from '@/ui/Button'
 import { Banner, Card } from '@/ui/Card'
 import { Hero, Screen, ScreenHeader } from '@/ui/Screen'
 import { TextField } from '@/ui/TextField'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 function Option({
   selected,
@@ -31,6 +31,8 @@ function Option({
   subtitle: string
   testID: string
 }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   return (
     <Pressable
       testID={testID}
@@ -44,8 +46,8 @@ function Option({
         pressed && !selected && { backgroundColor: colors.hover }
       ]}
     >
-      <View style={[styles.optionIcon, selected && { backgroundColor: colors.accent }]}>
-        <Ionicons name={icon} size={20} color={selected ? '#fff' : colors.accentStrong} />
+      <View style={styles.optionIcon}>
+        <Ionicons name={icon} size={18} color={selected ? colors.accentStrong : colors.subtle} />
       </View>
       <View style={styles.optionText}>
         <Text style={styles.optionTitle}>{title}</Text>
@@ -61,6 +63,8 @@ function Option({
 export default function Server() {
   const s = useSession()
   const router = useRouter()
+  const styles = useStyles()
+  const { colors } = useTheme()
   const [kind, setKind] = useState<SyncServerKind>(s.server.kind)
   const [url, setUrl] = useState(s.server.kind === 'self' ? s.server.url : '')
   const [checked, setChecked] = useState<SyncServerInfo | null>(null)
@@ -121,7 +125,7 @@ export default function Server() {
         title="Onde fica sua conta?"
         subtitle="O ClearChat sincroniza com a instância oficial ou com um servidor próprio (self-host). Seus dados vão cifrados ponta a ponta nos dois casos."
       />
-      <View style={styles.options}>
+      <Card padded={false}>
         <Option
           testID="server-official"
           selected={kind === 'official'}
@@ -130,6 +134,7 @@ export default function Server() {
           title="ClearChat (oficial)"
           subtitle={OFFICIAL_SYNC_LABEL}
         />
+        <View style={styles.divider} />
         <Option
           testID="server-self"
           selected={kind === 'self'}
@@ -138,7 +143,7 @@ export default function Server() {
           title="Self-host"
           subtitle="Endereço do seu servidor"
         />
-      </View>
+      </Card>
 
       {kind === 'self' ? (
         <Card>
@@ -193,51 +198,54 @@ export default function Server() {
   )
 }
 
-const styles = StyleSheet.create({
-  options: { gap: spacing.md },
+// as duas opções = um grupo `surface` raio 16 sem borda com duas linhas de rádio (marcada
+// `accentSoft`), tile de ícone neutro (DESIGN.md §5)
+const useStyles = makeStyles((c) => ({
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.lg,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
+    minHeight: 64,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md
   },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  optionOn: { backgroundColor: c.accentSoft },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: c.borderStrong,
+    marginLeft: 60
+  },
   optionIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: colors.accentSoft,
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
     alignItems: 'center',
     justifyContent: 'center'
   },
   optionText: { flex: 1, gap: 2 },
-  optionTitle: { color: colors.fg, fontSize: 16, fontWeight: '600' },
-  optionSub: { color: colors.muted, fontSize: 13.5 },
+  optionTitle: { color: c.fg, fontSize: 16, fontWeight: '500' },
+  optionSub: { color: c.subtle, fontSize: 14 },
   radio: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 2,
-    borderColor: colors.faint,
+    borderColor: c.faint,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  radioOn: { borderColor: colors.accent },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+  radioOn: { borderColor: c.accent },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent },
   found: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: 14,
     borderRadius: radius.md,
-    backgroundColor: colors.successSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(74, 222, 128, 0.3)'
+    backgroundColor: c.successSoft
   },
-  foundName: { color: colors.fg, fontSize: 15.5, fontWeight: '600' },
-  foundSub: { color: colors.muted, fontSize: 13 }
-})
+  foundName: { color: c.fg, fontSize: 16, fontWeight: '600' },
+  foundSub: { color: c.subtle, fontSize: 13 }
+}))

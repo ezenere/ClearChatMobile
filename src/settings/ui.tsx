@@ -3,19 +3,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import { useState, type ReactNode } from 'react'
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type StyleProp,
-  type ViewStyle
-} from 'react-native'
+import { Pressable, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native'
 import { ChatAvatar, PRESET_ICONS } from '@/chat/ChatBits'
 import { HelpButton } from '@/ui/Help'
 import { Screen, ScreenHeader } from '@/ui/Screen'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 export function SettingsScreen({
   title,
@@ -37,6 +29,7 @@ export function SettingsScreen({
   onBack?: () => void
 }) {
   const router = useRouter()
+  const st = useStyles()
   const head =
     help && right ? (
       <View style={st.headRight}>
@@ -77,6 +70,7 @@ export function Note({
   style?: StyleProp<ViewStyle>
   testID?: string
 }) {
+  const st = useStyles()
   return (
     <View style={style} testID={testID}>
       <Text style={st.note}>{children}</Text>
@@ -99,6 +93,7 @@ export function FieldLabel({
   chips?: ReactNode
   testID?: string
 }) {
+  const st = useStyles()
   return (
     <View style={st.labelRow}>
       <View style={st.labelLeft}>
@@ -127,6 +122,7 @@ export function SubLabel({
   chips?: ReactNode
   testID?: string
 }) {
+  const st = useStyles()
   return (
     <View style={st.subRow} testID={testID}>
       <Text style={st.sub}>{children}</Text>
@@ -151,6 +147,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void
   testID?: string
 }) {
+  const st = useStyles()
   return (
     <View style={st.seg} testID={testID} accessibilityRole="radiogroup">
       {options.map((o) => {
@@ -196,6 +193,8 @@ export function Multiline({
   /** false = só leitura (esmaecido). */
   editable?: boolean
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [focused, setFocused] = useState(false)
   return (
     <TextInput
@@ -216,7 +215,7 @@ export function Multiline({
       style={[
         st.multi,
         { minHeight },
-        focused && { borderColor: colors.accent, backgroundColor: colors.elevated },
+        focused && { borderColor: colors.subtle },
         mono && { fontFamily: 'monospace', fontSize: 13 },
         !editable && { opacity: 0.55 }
       ]}
@@ -249,6 +248,8 @@ export function NumberField({
   /** O que o número faz / padrão: (?) ao lado do rótulo. */
   help?: ReactNode
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [text, setText] = useState(value == null ? '' : String(value))
   const [seen, setSeen] = useState(value)
   if (value !== seen) {
@@ -303,6 +304,8 @@ export function IconPicker({
   /** "Ícone da categoria" (coleções). */
   allowNone?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const names = Object.keys(PRESET_ICONS)
   return (
     <View style={st.icons}>
@@ -312,7 +315,7 @@ export function IconPicker({
           style={[st.iconCell, st.iconNone, !value && st.iconOn]}
           accessibilityLabel={allowNone}
         >
-          <Ionicons name="close" size={18} color={colors.muted} />
+          <Ionicons name="close" size={18} color={colors.subtle} />
         </Pressable>
       ) : null}
       {[...names, ...EMOJIS].map((n) => (
@@ -350,6 +353,8 @@ export function Row({
   right?: ReactNode
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const body = (
     <>
       {left}
@@ -394,9 +399,15 @@ export function Row({
   )
 }
 
-const st = StyleSheet.create({
-  note: { color: colors.subtle, fontSize: 12.5, lineHeight: 18 },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+const useStyles = makeStyles((c, t) => ({
+  note: { color: c.subtle, fontSize: 13, lineHeight: 18 },
+  // rótulo → grupo: 8 (o gap da página é 12)
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: -4
+  },
   labelLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -404,29 +415,28 @@ const st = StyleSheet.create({
     gap: 6,
     flexShrink: 1
   },
-  headRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   subRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 6,
-    marginBottom: -4
+    marginBottom: -4,
+    marginLeft: 4
   },
-  sub: { color: colors.muted, fontSize: 13 },
+  sub: { color: c.muted, fontSize: 14 },
+  // rótulo de seção: caixa normal, 13/500 subtle (DESIGN.md §5)
   label: {
-    color: colors.subtle,
-    fontSize: 12.5,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    marginTop: spacing.xs
+    color: c.subtle,
+    fontSize: 13,
+    fontWeight: '500',
+    marginLeft: 4,
+    marginTop: spacing.md
   },
   seg: {
     flexDirection: 'row',
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
+    backgroundColor: c.hover,
     padding: 3,
     gap: 3
   },
@@ -434,58 +444,70 @@ const st = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
+    minHeight: 34,
+    paddingVertical: 6,
     paddingHorizontal: 4,
-    borderRadius: radius.sm
+    borderRadius: 9
   },
-  segOn: { backgroundColor: colors.active },
-  segText: { color: colors.subtle, fontSize: 13, fontWeight: '500' },
-  segTextOn: { color: colors.fg },
+  segOn:
+    t.scheme === 'dark'
+      ? { backgroundColor: c.active }
+      : {
+          backgroundColor: c.surface,
+          shadowColor: '#000',
+          shadowOpacity: 0.08,
+          shadowRadius: 3,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1
+        },
+  segText: { color: c.muted, fontSize: 14, fontWeight: '500' },
+  segTextOn: { color: c.fg },
   multi: {
-    color: colors.fg,
-    fontSize: 14.5,
-    lineHeight: 20,
+    color: c.fg,
+    fontSize: 15,
+    lineHeight: 21,
     padding: 12,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface
+    borderColor: c.borderStrong,
+    backgroundColor: c.control
   },
-  numRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  numRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   numLabelBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  numLabelText: { flexShrink: 1, color: colors.fg, fontSize: 14.5 },
+  numLabelText: { flexShrink: 1, color: c.fg, fontSize: 16 },
   numInput: {
-    width: 110,
-    color: colors.fg,
-    fontSize: 14,
+    width: 104,
+    minHeight: 40,
+    color: c.fg,
+    fontSize: 15,
     textAlign: 'right',
     paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderStrong
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: c.hover
   },
-  numSuffix: { color: colors.subtle, fontSize: 13 },
+  numSuffix: { color: c.subtle, fontSize: 14 },
   icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  iconCell: { padding: 3, borderRadius: radius.md, borderWidth: 1, borderColor: 'transparent' },
+  iconCell: { padding: 3, borderRadius: radius.md },
   iconNone: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  iconOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  iconOn: { backgroundColor: c.accentSoft },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 12,
-    minHeight: 58
+    paddingVertical: spacing.md,
+    minHeight: 56
   },
   rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowTitle: { color: colors.fg, fontSize: 15.5, fontWeight: '500', flexShrink: 1 },
-  rowSub: { color: colors.subtle, fontSize: 12.5, lineHeight: 17 },
+  rowTitle: { color: c.fg, fontSize: 16, fontWeight: '500', flexShrink: 1 },
+  rowSub: { color: c.subtle, fontSize: 14, lineHeight: 19 },
   badge: {
-    paddingHorizontal: 7,
-    paddingVertical: 1,
-    borderRadius: radius.sm,
-    backgroundColor: colors.accentSoft
+    height: 22,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+    backgroundColor: c.accentSoft
   },
-  badgeText: { color: colors.accentStrong, fontSize: 11, fontWeight: '600' }
-})
+  badgeText: { color: c.accentStrong, fontSize: 12, fontWeight: '500' }
+}))

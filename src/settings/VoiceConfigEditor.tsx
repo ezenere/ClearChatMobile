@@ -33,12 +33,13 @@ import { compactToolsOn } from '@shared/compactTools'
 import { isNativeMode } from '@shared/toolSearch'
 import { ModelField } from '@/settings/ModelPicker'
 import { FieldLabel, Multiline, NumberField } from '@/settings/ui'
-import { Card, Divider, ToggleRow } from '@/ui/Card'
+import { ToggleRow } from '@/ui/Card'
 import { Chip } from '@/ui/Help'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
 import type { VoiceSettings, VoiceSignature } from '@/voice/endpoints'
 import { TextButton } from '@/ui/Button'
 import { AudioTagsField } from './AudioTagsField'
+import { Group } from './config/common'
 import { InheritChoice } from './InheritChoice'
 import { VoiceChoiceSections } from './VoiceChoiceSections'
 
@@ -128,6 +129,7 @@ export function VoiceConfigEditor({
   /** O que mostrar (padrão: tudo — a chamada e o editor antigo). */
   show?: readonly VoiceEditorPart[]
 }) {
+  const st = useStyles()
   const has = (p: VoiceEditorPart) => show.includes(p)
   // normalizado: campos legados de registros antigos (`interjections`) nunca são regravados
   const v = normalizeVoiceCallConfig(value ?? null)
@@ -264,10 +266,8 @@ export function VoiceConfigEditor({
           />
           {mode !== 'none' ? (
             <>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }}>
-                  Prompt do modo voz
-                </Text>
+              <View style={st.promptHead}>
+                <Text style={st.promptLabel}>Prompt do modo voz</Text>
                 {!v.voicePrompt?.trim() ? (
                   // a sugestão vai PARA O CAMPO (visível e editável) — nunca é enviada sozinha
                   <TextButton
@@ -374,7 +374,7 @@ export function VoiceConfigEditor({
       {has('tools') ? (
         <>
           <FieldLabel>Tools na chamada</FieldLabel>
-          <Card>
+          <Group>
             <ToggleRow
               title="Tools próprias na chamada"
               help="Desligado: as mesmas tools do chat. Ligado: só as marcadas abaixo valem nos turnos de voz (nenhuma = sem tools)."
@@ -415,12 +415,11 @@ export function VoiceConfigEditor({
               }
               testID={`${testID}-tools`}
             />
-          </Card>
+          </Group>
           {tools ? (
-            <Card padded={false}>
-              {portable.map((t, i) => (
-                <View key={t} style={{ paddingHorizontal: spacing.lg, paddingVertical: 2 }}>
-                  {i ? <Divider /> : null}
+            <Group>
+              {portable.map((t) => (
+                <View key={t}>
                   <ToggleRow
                     title={toolLabel(t)}
                     value={tools.includes(t)}
@@ -439,7 +438,7 @@ export function VoiceConfigEditor({
                   ) : null}
                 </View>
               ))}
-            </Card>
+            </Group>
           ) : null}
           {tools ? (
             <ComputerToolsGroup
@@ -449,24 +448,32 @@ export function VoiceConfigEditor({
               rowTestID={(t) => `${testID}-tool-${t}`}
             />
           ) : null}
-          <NumberField
-            label="Teto da saída das tools"
-            value={v.tools?.maxToolOutputChars ?? null}
-            onChange={(n) =>
-              set({
-                tools:
-                  n == null && !tools
-                    ? null
-                    : { enabledTools: tools, maxToolOutputChars: n ?? null }
-              })
-            }
-            min={500}
-            max={200000}
-            suffix="car."
-            placeholder="do chat"
-          />
+          <Group>
+            <NumberField
+              label="Teto da saída das tools"
+              value={v.tools?.maxToolOutputChars ?? null}
+              onChange={(n) =>
+                set({
+                  tools:
+                    n == null && !tools
+                      ? null
+                      : { enabledTools: tools, maxToolOutputChars: n ?? null }
+                })
+              }
+              min={500}
+              max={200000}
+              suffix="car."
+              placeholder="do chat"
+            />
+          </Group>
         </>
       ) : null}
     </View>
   )
 }
+
+const useStyles = makeStyles((c) => ({
+  // rótulo do texto longo (= FieldLabel: 13/500 subtle)
+  promptHead: { flexDirection: 'row', alignItems: 'center', minHeight: 28, marginTop: spacing.xs },
+  promptLabel: { flex: 1, color: c.subtle, fontSize: 13, fontWeight: '500', marginLeft: 4 }
+}))

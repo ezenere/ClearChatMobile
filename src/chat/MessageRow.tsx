@@ -1,7 +1,10 @@
-// Uma linha da conversa, no visual do MessageList do desktop: balão do usuário (com anexos, "da
-// fila"/"enviada agora", voz), resposta do assistente (raciocínio recolhível, Markdown, cards das
-// tools, rodapé com modelo/tokens/cache/custo/duração), resumo de compactação, erro, marcadores de
-// chamada, mensagens de outros chats/agente pai/irmãos, resultado de subagente, extração de memória.
+// Uma linha da conversa, no visual do MessageList do desktop (DESIGN.md §6): balão do usuário (com
+// anexos, "da fila"/"enviada agora", voz), resposta do assistente SEM balão (raciocínio recolhível,
+// Markdown, passos das tools, rodapé com modelo/tokens/cache/custo/duração), resumo de compactação,
+// erro, marcadores de chamada, mensagens de outros chats/agente pai/irmãos, resultado de subagente,
+// extração de memória. Metadados e ações (modelo · tokens · custo · tempo, hora, copiar) ficam
+// escondidos: TOCAR na mensagem mostra/esconde a linha (uma mensagem por vez — o celular não tem o
+// hover do desktop); o toque longo continua abrindo as ações.
 // Raciocínio sem texto (bloco omitido da Messages API): "Pensando… · N s" no rascunho e
 // "Raciocínio · N s" na mensagem gravada, só o cabeçalho (= desktop d1a8965).
 // Busca nativa de tools (1.12.0): o chip "buscou tools: …" de cada busca do provedor (blocos de
@@ -19,7 +22,7 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import type { SiblingInfo } from '@shared/branches'
 import { contentText, messageAttachments, toolContentText } from '@shared/attachments'
 import { splitInterChatText } from '@shared/interChat'
@@ -32,7 +35,7 @@ import { dayLabel } from '@vendor/renderer/dates'
 import { CHANGE_LABEL, extractionOf } from '@vendor/renderer/memory'
 import type { ReasoningClock } from '@vendor/renderer/reasoning'
 import { callMarkLabel, readVoiceCallMark } from '@vendor/site/data/voice'
-import { colors, font } from '@/ui/theme'
+import { alpha, font, makeStyles, radius, useTheme } from '@/ui/theme'
 import { MessageAttachments } from './Attachments'
 import { formatCost, formatDuration, formatTokens } from './format'
 import { Markdown } from './Markdown'
@@ -47,7 +50,7 @@ import {
   type DraftReasoningUi,
   type ReasoningHeaderUi
 } from './reasoningUi'
-import { BranchSwitcher, CopyButton, DayPill, MonoBlock, MsgTime } from './ui'
+import { BranchSwitcher, CopyButton, DayPill, MonoBlock, MsgTime, StepBody, StepHead } from './ui'
 import { mentionSegments, openFileLineOf, type OpenFileLine } from './chatPaths'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 
@@ -102,6 +105,30 @@ const useRow = (): RowContext => {
 
 const noSubscribe = () => () => undefined
 
+// ---------------- metadados no toque ----------------
+// A mensagem com a linha de metadados à vista (uma por vez: abrir uma fecha a anterior). Store de
+// módulo: cada linha assina só o "sou eu?" — tocar re-renderiza as duas linhas que mudaram.
+
+let metaOpenId: string | null = null
+const metaListeners = new Set<() => void>()
+
+function subscribeMeta(l: () => void): () => void {
+  metaListeners.add(l)
+  return () => {
+    metaListeners.delete(l)
+  }
+}
+
+function toggleMeta(id: string): void {
+  metaOpenId = metaOpenId === id ? null : id
+  for (const l of metaListeners) l()
+}
+
+/** Os metadados desta mensagem estão à vista? */
+function useMetaShown(id: string): boolean {
+  return useSyncExternalStore(subscribeMeta, () => metaOpenId === id)
+}
+
 /**
  * Leitura ao vivo de uma resposta da chamada: offset em `text` a partir do qual ainda não foi falado
  * (null = não é ela que está sendo falada) — avança palavra por palavra pela posição do player.
@@ -138,13 +165,14 @@ function Switcher({ msg }: { msg: StoredMessage }) {
 }
 
 function VoiceBadge({ msg, role }: { msg: StoredMessage; role: 'user' | 'assistant' }) {
+  const { colors } = useTheme()
   const v = msg.meta.voice
   if (!v) return null
   return (
     <View accessibilityLabel={voiceBadgeText(v, role)} testID="voice-badge">
       <Ionicons
         name={role === 'assistant' ? 'volume-medium-outline' : 'mic-outline'}
-        size={13}
+        size={14}
         color={colors.faint}
         style={v.source === 'dictation' ? { opacity: 0.7 } : undefined}
       />
@@ -161,9 +189,11 @@ function OriginLabel({
   icon: React.ComponentProps<typeof Ionicons>['name']
   children: ReactNode
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={st.origin}>
-      <Ionicons name={icon} size={11} color={colors.accentStrong} />
+      <Ionicons name={icon} size={12} color={colors.accentStrong} />
       <Text style={st.originText} numberOfLines={1}>
         {children}
       </Text>
@@ -173,6 +203,8 @@ function OriginLabel({
 
 /** "Arquivo selecionado: <caminho>" acima do balão; toque longo → o texto exato enviado ao modelo. */
 function OpenFileLineView({ line }: { line: OpenFileLine }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useRow()
   const [info, setInfo] = useState(false)
   const open = c.onOpenPath
@@ -191,7 +223,7 @@ function OpenFileLineView({ line }: { line: OpenFileLine }) {
         }
         testID="msg-open-file"
       >
-        <Ionicons name="document-text-outline" size={11} color={colors.subtle} />
+        <Ionicons name="document-text-outline" size={12} color={colors.subtle} />
         <Text style={st.openFileLabel}>Arquivo selecionado:</Text>
         <Text
           style={[st.openFilePath, open && st.openFileLink]}
@@ -209,7 +241,13 @@ function OpenFileLineView({ line }: { line: OpenFileLine }) {
         subtitle={line.path}
         testID="open-file-sheet"
       >
-        <MonoBlock label="Enviado ao modelo depois da mensagem" text={line.modelText} />
+        <View style={st.sheetBlock}>
+          <MonoBlock
+            label="Enviado ao modelo depois da mensagem"
+            text={line.modelText}
+            tone="hover"
+          />
+        </View>
         {open ? (
           <SheetItem
             icon="open-outline"
@@ -227,8 +265,12 @@ function OpenFileLineView({ line }: { line: OpenFileLine }) {
   )
 }
 
-/** Texto do balão com os `@caminho` destacados (tocáveis num chat de outro dispositivo). */
-function MentionText({ text }: { text: string }) {
+/**
+ * Texto do balão com os `@caminho` destacados (tocáveis num chat de outro dispositivo). No balão do
+ * usuário o destaque usa a cor do texto do balão (legível no Sólido de qualquer cor).
+ */
+function MentionText({ text, onBubble }: { text: string; onBubble: boolean }) {
+  const st = useStyles()
   const c = useRow()
   const parts = mentionSegments(text)
   if (!parts) return <>{text}</>
@@ -239,7 +281,7 @@ function MentionText({ text }: { text: string }) {
         'mention' in p ? (
           <Text
             key={i}
-            style={st.mention}
+            style={[st.mention, onBubble && st.mentionOnBubble]}
             onPress={open ? () => open(p.mention.path) : undefined}
             accessibilityRole={open ? 'link' : undefined}
             accessibilityHint={open ? `Abre ${p.mention.path}` : undefined}
@@ -256,7 +298,10 @@ function MentionText({ text }: { text: string }) {
 }
 
 function UserMessage({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useRow()
+  const shown = useMetaShown(msg.id)
   const m = msg.message
   const text = m.role === 'user' ? contentText(m.content) : ''
   const atts = m.role === 'user' && Array.isArray(m.content) ? m.content : null
@@ -297,11 +342,12 @@ function UserMessage({ msg }: { msg: StoredMessage }) {
   } else if (c.depth > 0) {
     origin = <OriginLabel icon="person-outline">Você</OriginLabel>
   }
+  const foot = !!c.siblings.get(msg.id) || !!msg.meta.voice || shown
   return (
     <View style={st.userWrap} testID="msg-user">
       {kind === 'queued' || kind === 'forced' ? (
         <View style={st.origin}>
-          {kind === 'forced' ? <Ionicons name="flash" size={11} color={colors.warning} /> : null}
+          {kind === 'forced' ? <Ionicons name="flash" size={12} color={colors.warning} /> : null}
           <Text style={st.queued}>
             {kind === 'forced' ? 'enviada agora (interrompeu o agente)' : 'da fila'}
           </Text>
@@ -311,44 +357,42 @@ function UserMessage({ msg }: { msg: StoredMessage }) {
       {openFile ? <OpenFileLineView line={openFile} /> : null}
       {atts ? <MessageAttachments parts={atts} /> : null}
       {body || !hasAtts ? (
-        <View style={[st.bubble, accent && st.bubbleAccent]}>
+        // mensagem que não foi digitada aqui (outro chat, agente pai, irmão): mesmo formato, em tom
+        // suave da cor do tema (= `.origin-bubble` do desktop)
+        <View style={[st.bubble, accent && st.bubbleOrigin]}>
           <Text
-            style={[st.bubbleText, msg.meta.voice?.source === 'call' && st.italic]}
+            style={[
+              st.bubbleText,
+              accent && st.bubbleOriginText,
+              msg.meta.voice?.source === 'call' && st.italic
+            ]}
             selectable={!c.live?.onLongPress}
           >
-            <MentionText text={body} />
+            <MentionText text={body} onBubble={!accent} />
           </Text>
         </View>
       ) : null}
-      <View style={st.bubbleFoot}>
-        <Switcher msg={msg} />
-        <VoiceBadge msg={msg} role="user" />
-        <MsgTime ts={msg.createdAt} />
-      </View>
+      {foot ? (
+        <View style={st.bubbleFoot}>
+          <Switcher msg={msg} />
+          <VoiceBadge msg={msg} role="user" />
+          {shown ? <MsgTime ts={msg.createdAt} /> : null}
+        </View>
+      ) : null}
     </View>
   )
 }
 
 // ---------------- assistente ----------------
 
-/** "Raciocínio · 12 s · 1,2 mil tokens" / "Pensando… · 8 s" (detalhes esmaecidos). */
-function ReasonLabel({ ui }: { ui: { label: string; details: string[] } }) {
-  return (
-    <Text style={st.reasonLabel}>
-      {ui.label}
-      {ui.details.map((d) => (
-        <Text key={d} style={{ color: colors.faint, fontVariant: ['tabular-nums'] }}>
-          {' · '}
-          {d}
-        </Text>
-      ))}
-    </Text>
-  )
+/** Detalhes do raciocínio ("12 s · 1,2 mil tokens") à direita do rótulo, esmaecidos. */
+function reasonDetails(ui: { details: string[] }): string | undefined {
+  return ui.details.length ? ui.details.join(' · ') : undefined
 }
 
 /**
  * Raciocínio sem texto (o provedor o omite — `display: "omitted"` dos Claude ≥ 4.7): só o
- * cabeçalho com o tempo, sem caixa nem expandir (= `reasoning-omitted` do desktop).
+ * cabeçalho com o tempo, sem expandir (= `reasoning-omitted` do desktop).
  */
 function ReasoningOmitted({
   ui,
@@ -357,45 +401,49 @@ function ReasoningOmitted({
   ui: { label: string; details: string[] }
   live?: boolean
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={st.reasoning}>
-      <View style={st.reasonHead} testID="reasoning-omitted">
-        {live ? (
-          <ActivityIndicator size={11} color={colors.subtle} />
-        ) : (
-          <Ionicons name="bulb-outline" size={13} color={colors.subtle} />
-        )}
-        <ReasonLabel ui={ui} />
-      </View>
+      <StepHead
+        testID="reasoning-omitted"
+        icon={
+          live ? (
+            <ActivityIndicator size={14} color={colors.subtle} />
+          ) : (
+            <Ionicons name="bulb-outline" size={16} color={colors.subtle} />
+          )
+        }
+        title={ui.label}
+        summary={reasonDetails(ui)}
+      />
     </View>
   )
 }
 
+/** Raciocínio da resposta gravada: passo sem caixa; o texto (14 `subtle`) abre no corpo. */
 function Reasoning({ ui, text }: { ui: ReasoningHeaderUi; text: string }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   if (ui.empty) return <ReasoningOmitted ui={ui} />
   return (
     <View style={st.reasoning}>
-      <Pressable
+      <StepHead
+        open={open}
         onPress={() => setOpen((o) => !o)}
-        style={st.reasonHead}
         hitSlop={6}
         testID="reasoning-header"
-      >
-        <Ionicons name="bulb-outline" size={13} color={colors.subtle} />
-        <ReasonLabel ui={ui} />
-        <Ionicons
-          name={open ? 'chevron-down' : 'chevron-forward'}
-          size={12}
-          color={colors.subtle}
-        />
-      </Pressable>
+        icon={<Ionicons name="bulb-outline" size={16} color={colors.subtle} />}
+        title={ui.label}
+        summary={reasonDetails(ui)}
+      />
       {open ? (
-        <View style={st.reasonBox} testID="reasoning-box">
+        <StepBody testID="reasoning-box">
           <Text style={st.reasonText} selectable>
             {text}
           </Text>
-        </View>
+        </StepBody>
       ) : null}
     </View>
   )
@@ -406,6 +454,8 @@ function Reasoning({ ui, text }: { ui: ReasoningHeaderUi; text: string }) {
  * um chip por busca, ex.: "buscou tools: read_file, shell"; tocar mostra o padrão da busca.
  */
 function ToolSearchChips({ native }: { native?: NativeTurn }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState<number | null>(null)
   const list = nativeSearches(native)
   if (!list.length) return null
@@ -416,7 +466,7 @@ function ToolSearchChips({ native }: { native?: NativeTurn }) {
         <View key={i} style={{ gap: 4 }}>
           <Pressable
             onPress={() => setOpen((v) => (v === i ? null : i))}
-            style={({ pressed }) => [st.searchChip, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [st.searchChip, pressed && { backgroundColor: colors.active }]}
             accessibilityRole="button"
             accessibilityLabel={`${nativeSearchChip(x)} — busca feita ${who}`}
             testID="tool-search-chip"
@@ -442,7 +492,9 @@ function ToolSearchChips({ native }: { native?: NativeTurn }) {
   )
 }
 
+/** Modelo · tokens · cache · custo · tempo (12 `subtle`), só com os metadados à vista. */
 function UsageFooter({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
   const u = msg.meta.usage
   const parts: string[] = []
   if (msg.meta.model) parts.push(msg.meta.model)
@@ -469,23 +521,20 @@ function UsageFooter({ msg }: { msg: StoredMessage }) {
         ts?.reason ? `${parts.join(', ')}. Envio das tools: ${ts.reason}` : undefined
       }
     >
-      <Ionicons name="hardware-chip-outline" size={11} color={colors.faint} />
       <Text style={st.usageText} numberOfLines={2}>
-        {parts.join('  ·  ')}
+        {parts.join(' · ')}
       </Text>
     </View>
   )
 }
 
+/** Erro: alerta `dangerSoft` (raio 12, sem borda), ícone 18 `danger`, texto 14 `fg`. */
 function ErrorRow({ text }: { text: string }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={st.error} testID="msg-error">
-      <Ionicons
-        name="alert-circle-outline"
-        size={14}
-        color={colors.danger}
-        style={{ marginTop: 1 }}
-      />
+      <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
       <Text style={st.errorText} selectable>
         {text}
       </Text>
@@ -494,11 +543,15 @@ function ErrorRow({ text }: { text: string }) {
 }
 
 function AssistantMessage({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useRow()
+  const shown = useMetaShown(msg.id)
   if (msg.message.role !== 'assistant') return null
   const m = msg.message
   const content = m.content ?? ''
   const reasoning = savedReasoningUi(msg)
+  const foot = !!c.siblings.get(msg.id) || !!msg.meta.voice || shown
   return (
     <View style={st.assistant} testID="msg-assistant">
       {reasoning ? <Reasoning ui={reasoning} text={m.reasoning ?? ''} /> : null}
@@ -519,7 +572,7 @@ function AssistantMessage({ msg }: { msg: StoredMessage }) {
         // barge-in no meio: o resto que você não ouviu fica legível, esmaecido, depois do marcador
         <View testID="voice-unheard">
           <View style={[st.interrupted, { marginTop: 4, marginBottom: 2 }]}>
-            <Ionicons name="close" size={11} color={colors.subtle} />
+            <Ionicons name="close" size={12} color={colors.subtle} />
             <Text style={st.interruptedText}>interrompido</Text>
           </View>
           <Markdown
@@ -532,7 +585,7 @@ function AssistantMessage({ msg }: { msg: StoredMessage }) {
         </View>
       ) : msg.meta.interrupted ? (
         <View style={st.interrupted}>
-          <Ionicons name="close" size={11} color={colors.subtle} />
+          <Ionicons name="close" size={12} color={colors.subtle} />
           <Text style={st.interruptedText}>Interrompida pelo usuário</Text>
         </View>
       ) : null}
@@ -550,22 +603,25 @@ function AssistantMessage({ msg }: { msg: StoredMessage }) {
             onOpenSession={c.onOpenSession}
             live={toolLive(c, tc.id)}
             onSmartOverride={c.live?.onSmartOverride}
+            meta={shown}
           />
         )
       )}
       {msg.meta.error ? <ErrorRow text={msg.meta.error} /> : null}
-      <View style={st.assistantFoot}>
-        <Switcher msg={msg} />
-        <UsageFooter msg={msg} />
-        {content ? <CopyButton text={content} label="" compact /> : null}
-        <VoiceBadge msg={msg} role="assistant" />
-        <MsgTime ts={msg.createdAt} />
-      </View>
+      {foot ? (
+        <View style={st.assistantFoot}>
+          <Switcher msg={msg} />
+          {shown ? <UsageFooter msg={msg} /> : <View style={{ flex: 1 }} />}
+          {shown && content ? <CopyButton text={content} label="" compact /> : null}
+          <VoiceBadge msg={msg} role="assistant" />
+          {shown ? <MsgTime ts={msg.createdAt} /> : null}
+        </View>
+      ) : null}
     </View>
   )
 }
 
-// ---------------- cartões e marcadores ----------------
+// ---------------- passos e marcadores ----------------
 
 function summaryOf(text: string): string {
   const m = /<conversation_summary>\n?([\s\S]*?)\n?<\/conversation_summary>/.exec(text)
@@ -573,87 +629,89 @@ function summaryOf(text: string): string {
 }
 
 function CompactionCard({ msg, stale }: { msg: StoredMessage; stale: boolean }) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const shown = useMetaShown(msg.id)
   const [open, setOpen] = useState(false)
   const text = msg.message.role === 'user' ? contentText(msg.message.content) : ''
   const summary = summaryOf(text)
   const meta = msg.meta
   const cost = formatCost(meta.compactUsage?.cost)
   return (
-    <View style={st.compaction} testID="compaction-card">
-      <View style={st.compHead}>
-        <Ionicons name="layers-outline" size={14} color={colors.accentStrong} />
-        <Text style={st.compTitle}>Resumo da conversa</Text>
-        <Text style={st.compSub} numberOfLines={1}>
-          · {stale ? 'substituído por um mais recente' : 'início do histórico enviado'}
-        </Text>
-        <CopyButton text={summary} label="" compact />
-      </View>
-      <View style={[st.compBody, !open && st.compClamp]}>
-        <Markdown text={summary} size={13.5} />
-      </View>
-      <View style={st.compFoot}>
-        <Pressable onPress={() => setOpen((o) => !o)} hitSlop={6}>
-          <Text style={st.link}>{open ? 'Recolher' : 'Ver resumo completo'}</Text>
-        </Pressable>
-        <Text style={st.compMeta} numberOfLines={1}>
-          {[
-            meta.usageBefore != null &&
-              `${formatTokens(meta.usageBefore)} → ~${formatTokens(meta.contextEstimate)} tokens`,
-            meta.model,
-            cost,
-            formatDuration(meta.durationMs)
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
-      </View>
+    <View style={st.step} testID="compaction-card">
+      <StepHead
+        icon={<Ionicons name="layers-outline" size={16} color={colors.subtle} />}
+        title="Resumo da conversa"
+        summary={`· ${stale ? 'substituído por um mais recente' : 'início do histórico enviado'}`}
+        right={shown ? <CopyButton text={summary} label="" compact /> : null}
+      />
+      <StepBody>
+        <View style={!open && st.compClamp}>
+          <Markdown text={summary} size={14} inStep />
+        </View>
+        <View style={st.compFoot}>
+          <Pressable onPress={() => setOpen((o) => !o)} hitSlop={6}>
+            <Text style={st.link}>{open ? 'Recolher' : 'Ver resumo completo'}</Text>
+          </Pressable>
+          {shown ? (
+            <Text style={st.compMeta} numberOfLines={1}>
+              {[
+                meta.usageBefore != null &&
+                  `${formatTokens(meta.usageBefore)} → ~${formatTokens(meta.contextEstimate)} tokens`,
+                meta.model,
+                cost,
+                formatDuration(meta.durationMs)
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
+        </View>
+      </StepBody>
     </View>
   )
 }
 
 function ErrorMessage({ msg }: { msg: StoredMessage }) {
+  const shown = useMetaShown(msg.id)
   const text = msg.meta.error ?? contentText(msg.message.content as never) ?? ''
   return (
     <View style={{ paddingVertical: 4 }}>
       <ErrorRow text={text || 'Erro'} />
-      <MsgTime ts={msg.createdAt} style={{ alignSelf: 'flex-end', marginTop: 2 }} />
+      {shown ? <MsgTime ts={msg.createdAt} style={{ alignSelf: 'flex-end' }} /> : null}
     </View>
   )
 }
 
+/** Marcador de chamada: centralizado, 13 `subtle`, sem linhas laterais. */
 function CallMarker({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   const mark = readVoiceCallMark(msg.meta.voiceCall)
   const label = callMarkLabel(mark, contentText(msg.message.content as never))
   const end = mark?.phase === 'end'
   const lines = end && mark ? callUsageLines(msg.meta.voiceCall!) : []
   return (
-    <View style={{ paddingVertical: 10 }} testID="call-marker">
+    <View style={st.marker} testID="call-marker">
       <Pressable style={st.markerRow} onPress={() => lines.length && setOpen((o) => !o)}>
-        <View style={st.markerLine} />
-        <View
-          style={[
-            st.markerPill,
-            mark?.endedBy === 'error' && { borderColor: 'rgba(248,113,113,0.4)' }
-          ]}
-        >
-          <Ionicons
-            name={end ? 'call-outline' : 'call'}
-            size={11}
-            color={end ? colors.muted : colors.accentStrong}
-          />
-          <Text style={st.markerText} numberOfLines={2}>
-            {label}
-          </Text>
-        </View>
-        <View style={st.markerLine} />
+        <Ionicons
+          name={end ? 'call-outline' : 'call'}
+          size={14}
+          color={
+            mark?.endedBy === 'error' ? colors.danger : end ? colors.subtle : colors.accentStrong
+          }
+        />
+        <Text style={st.markerText} numberOfLines={2}>
+          {label}
+        </Text>
       </Pressable>
       {open ? (
         <View style={st.markerDetails}>
           {lines.map(([k, v]) => (
             <View key={k} style={{ flexDirection: 'row', gap: 10 }}>
-              <Text style={[st.compMeta, { width: 92 }]}>{k}</Text>
-              <Text style={[st.compMeta, { color: colors.muted, flex: 1 }]}>{v}</Text>
+              <Text style={[st.markerDetail, { width: 92 }]}>{k}</Text>
+              <Text style={[st.markerDetail, { color: colors.muted, flex: 1 }]}>{v}</Text>
             </View>
           ))}
         </View>
@@ -663,7 +721,10 @@ function CallMarker({ msg }: { msg: StoredMessage }) {
 }
 
 function CallbackCard({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useRow()
+  const shown = useMetaShown(msg.id)
   const [open, setOpen] = useState(false)
   const text = msg.message.role === 'user' ? contentText(msg.message.content) : ''
   const nl = text.indexOf('\n')
@@ -674,35 +735,38 @@ function CallbackCard({ msg }: { msg: StoredMessage }) {
   const failed = / (falhou|foi cancelado|não concluiu)$/.test(header)
   const sub = msg.meta.subSessionId
   return (
-    <View style={st.callback} testID="subagent-callback">
-      <Pressable style={st.callbackHead} onPress={() => setOpen((o) => !o)}>
-        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.faint} />
-        <Ionicons
-          name="git-network-outline"
-          size={14}
-          color={failed ? colors.danger : colors.accentStrong}
-        />
-        <Text style={st.callbackTitle} numberOfLines={1}>
-          {header}
-        </Text>
-        <MsgTime ts={msg.createdAt} />
-      </Pressable>
-      {body ? (
-        <View style={st.callbackBody}>
-          {open ? (
-            <Markdown text={body} size={13.5} />
-          ) : (
-            <Text style={st.callbackPreview} numberOfLines={2}>
-              {body}
-            </Text>
-          )}
-        </View>
-      ) : null}
-      {sub ? (
-        <Pressable onPress={() => c.onOpenSession(sub)} style={st.callbackOpen}>
-          <Ionicons name="arrow-forward" size={12} color={colors.accentStrong} />
-          <Text style={st.link}>Abrir subsessão</Text>
-        </Pressable>
+    <View style={st.step} testID="subagent-callback">
+      <StepHead
+        open={open}
+        onPress={() => setOpen((o) => !o)}
+        icon={
+          <Ionicons
+            name="git-network-outline"
+            size={16}
+            color={failed ? colors.danger : colors.subtle}
+          />
+        }
+        title={header}
+        right={open || shown ? <MsgTime ts={msg.createdAt} /> : null}
+      />
+      {body || sub ? (
+        <StepBody>
+          {body ? (
+            open ? (
+              <Markdown text={body} size={14} inStep />
+            ) : (
+              <Text style={st.preview} numberOfLines={2}>
+                {body}
+              </Text>
+            )
+          ) : null}
+          {sub ? (
+            <Pressable onPress={() => c.onOpenSession(sub)} style={st.linkRow} hitSlop={6}>
+              <Ionicons name="arrow-forward" size={14} color={colors.accentStrong} />
+              <Text style={st.link}>Abrir subsessão</Text>
+            </Pressable>
+          ) : null}
+        </StepBody>
       ) : null}
     </View>
   )
@@ -713,6 +777,9 @@ function CallbackCard({ msg }: { msg: StoredMessage }) {
  * (lembrete + saída da tool) recolhido em 2 linhas — ou aviso de cancelamento com os ids.
  */
 function ScheduleCard({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const shown = useMetaShown(msg.id)
   const [open, setOpen] = useState(false)
   const sm = msg.meta.schedule
   const text = msg.message.role === 'user' ? contentText(msg.message.content) : ''
@@ -725,33 +792,37 @@ function ScheduleCard({ msg }: { msg: StoredMessage }) {
     : sm?.event === 'fire'
       ? `Agendamento · ${sm.title}${sm.everyMs || sm.run > 1 ? ` · execução ${sm.run}${sm.times ? ` de ${sm.times}` : ''}` : ''}`
       : (nl === -1 ? text : text.slice(0, nl)).replace(/^\[|\]$/g, '')
-  const shown = canceled ? (nl === -1 ? text : text).replace(/^\[|\]$/g, '') : body
+  const shownText = canceled ? (nl === -1 ? text : text).replace(/^\[|\]$/g, '') : body
   return (
-    <View style={st.callback} testID={canceled ? 'schedule-notice' : 'schedule-fire'}>
-      <Pressable style={st.callbackHead} onPress={() => setOpen((o) => !o)}>
-        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.faint} />
-        <Ionicons
-          name={canceled ? 'alarm-outline' : 'alarm'}
-          size={14}
-          color={canceled ? colors.warning : failed ? colors.danger : colors.accentStrong}
-        />
-        <Text style={st.callbackTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        <MsgTime ts={msg.createdAt} />
-      </Pressable>
-      {shown ? (
-        <View style={st.callbackBody}>
-          <Text style={st.callbackPreview} numberOfLines={open ? undefined : 2}>
-            {shown}
+    <View style={st.step} testID={canceled ? 'schedule-notice' : 'schedule-fire'}>
+      <StepHead
+        open={open}
+        onPress={() => setOpen((o) => !o)}
+        icon={
+          <Ionicons
+            name={canceled ? 'alarm-outline' : 'alarm'}
+            size={16}
+            color={canceled ? colors.warning : failed ? colors.danger : colors.subtle}
+          />
+        }
+        title={title}
+        right={open || shown ? <MsgTime ts={msg.createdAt} /> : null}
+      />
+      {shownText ? (
+        <StepBody>
+          <Text style={st.preview} numberOfLines={open ? undefined : 2}>
+            {shownText}
           </Text>
-        </View>
+        </StepBody>
       ) : null}
     </View>
   )
 }
 
 function ExtractionCard({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const shown = useMetaShown(msg.id)
   const [open, setOpen] = useState(false)
   const r = extractionOf(msg.meta)
   const counts = r
@@ -760,47 +831,53 @@ function ExtractionCard({ msg }: { msg: StoredMessage }) {
         .join(' ')
     : ''
   return (
-    <View style={st.callback} testID="extraction-card">
-      <Pressable style={st.callbackHead} onPress={() => setOpen((o) => !o)}>
-        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.faint} />
-        <Ionicons name="bookmarks-outline" size={14} color={colors.accentStrong} />
-        <Text style={st.callbackTitle} numberOfLines={1}>
-          {r?.error ? 'Extração de memórias falhou' : 'Memórias extraídas'}
-          {counts ? <Text style={{ color: colors.subtle }}> · {counts}</Text> : null}
-        </Text>
-        <MsgTime ts={msg.createdAt} />
-      </Pressable>
+    <View style={st.step} testID="extraction-card">
+      <StepHead
+        open={open}
+        onPress={() => setOpen((o) => !o)}
+        icon={
+          <Ionicons
+            name="bookmarks-outline"
+            size={16}
+            color={r?.error ? colors.danger : colors.subtle}
+          />
+        }
+        title={r?.error ? 'Extração de memórias falhou' : 'Memórias extraídas'}
+        summary={counts ? `· ${counts}` : undefined}
+        right={open || shown ? <MsgTime ts={msg.createdAt} /> : null}
+      />
       {open && r ? (
-        <View style={st.callbackBody}>
-          {r.error ? <Text style={st.errorText}>{r.error}</Text> : null}
+        <StepBody>
+          {r.error ? <Text style={st.errorInline}>{r.error}</Text> : null}
           {r.changes.length ? (
             r.changes.map((ch, i) => (
-              <Text key={i} style={st.callbackPreview}>
+              <Text key={i} style={st.preview}>
                 <Text style={{ color: colors.subtle }}>{CHANGE_LABEL[ch.op]}: </Text>
                 {ch.title}
               </Text>
             ))
           ) : (
-            <Text style={st.callbackPreview}>Nada novo para guardar.</Text>
+            <Text style={st.preview}>Nada novo para guardar.</Text>
           )}
           {r.model ? (
-            <Text style={st.compMeta}>
+            <Text style={st.metaText}>
               {[r.model, formatCost(r.usage?.cost)].filter(Boolean).join(' · ')}
             </Text>
           ) : null}
-        </View>
+        </StepBody>
       ) : null}
     </View>
   )
 }
 
 function SyntheticMessage({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const shown = useMetaShown(msg.id)
   const m = msg.message
   const text = m.role === 'assistant' ? (m.content ?? '') : contentText(m.content)
   const isToolResult = /^<tool_result/.test(text)
   return (
     <View style={st.synthetic} testID="msg-synthetic">
-      <View style={st.synthLine} />
       <Text style={st.synthLabel}>
         {isToolResult ? 'Resultado de tool (texto)' : 'Mensagem do app'} ·{' '}
         <Text style={{ fontFamily: font.mono }}>{m.role}</Text>
@@ -808,31 +885,39 @@ function SyntheticMessage({ msg }: { msg: StoredMessage }) {
       <Text style={st.synthText} numberOfLines={1}>
         {text}
       </Text>
-      <MsgTime ts={msg.createdAt} />
+      {shown ? <MsgTime ts={msg.createdAt} /> : null}
     </View>
   )
 }
 
 function OrphanTool({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
   const text = msg.message.role === 'tool' ? toolContentText(msg.message.content) : ''
   return (
-    <View style={st.callback}>
+    <View style={st.step}>
       <MonoBlock label="Resultado de tool" text={text} />
     </View>
   )
 }
 
 function SystemMessage({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   const text = msg.message.role === 'system' ? contentText(msg.message.content) : ''
   return (
-    <View style={st.callback}>
-      <Pressable style={st.callbackHead} onPress={() => setOpen((o) => !o)}>
-        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.faint} />
-        <Ionicons name="terminal-outline" size={14} color={colors.subtle} />
-        <Text style={st.callbackTitle}>Prompt de sistema</Text>
-      </Pressable>
-      {open ? <MonoBlock text={text} /> : null}
+    <View style={st.step}>
+      <StepHead
+        open={open}
+        onPress={() => setOpen((o) => !o)}
+        icon={<Ionicons name="terminal-outline" size={16} color={colors.subtle} />}
+        title="Prompt de sistema"
+      />
+      {open ? (
+        <StepBody>
+          <MonoBlock text={text} />
+        </StepBody>
+      ) : null}
     </View>
   )
 }
@@ -856,36 +941,35 @@ function useSecondTick(active: boolean): number {
 }
 
 function DraftReasoning({ text, ui }: { text: string; ui: DraftReasoningUi }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   if (ui.empty) return <ReasoningOmitted ui={ui} live={ui.live} />
   const thinking = ui.live
   const tail = text.split('\n').filter(Boolean).slice(-3).join('\n')
   return (
     <View style={st.reasoning}>
-      <Pressable
+      <StepHead
+        open={open}
         onPress={() => setOpen((o) => !o)}
-        style={st.reasonHead}
         hitSlop={6}
         testID="draft-reasoning-header"
-      >
-        {thinking ? (
-          <ActivityIndicator size={11} color={colors.subtle} />
-        ) : (
-          <Ionicons name="bulb-outline" size={13} color={colors.subtle} />
-        )}
-        <ReasonLabel ui={ui} />
-        <Ionicons
-          name={open ? 'chevron-down' : 'chevron-forward'}
-          size={12}
-          color={colors.subtle}
-        />
-      </Pressable>
+        icon={
+          thinking ? (
+            <ActivityIndicator size={14} color={colors.subtle} />
+          ) : (
+            <Ionicons name="bulb-outline" size={16} color={colors.subtle} />
+          )
+        }
+        title={ui.label}
+        summary={reasonDetails(ui)}
+      />
       {open || thinking ? (
-        <View style={st.reasonBox} testID="draft-reasoning">
+        <StepBody testID="draft-reasoning">
           <Text style={st.reasonText} numberOfLines={open ? undefined : 3}>
             {open ? text : tail}
           </Text>
-        </View>
+        </StepBody>
       ) : null}
     </View>
   )
@@ -910,6 +994,8 @@ export const DraftMessage = memo(function DraftMessage({
   /** Relógio do raciocínio (espelho): "Pensando… · N s", também com o bloco sem texto. */
   clock?: ReasoningClock
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useRow()
   const inCall = useInCall(sessionId)
   const content = draft.content
@@ -936,7 +1022,7 @@ export const DraftMessage = memo(function DraftMessage({
       ))}
       {rsn.typing ? (
         <View style={st.typing} testID="draft-typing">
-          <ActivityIndicator size={12} color={colors.accentStrong} />
+          <ActivityIndicator size={14} color={colors.accentStrong} />
           <Text style={st.typingText}>Gerando resposta…</Text>
         </View>
       ) : null}
@@ -945,6 +1031,8 @@ export const DraftMessage = memo(function DraftMessage({
 })
 
 function SendingRow({ text, files }: { text: string; files: number }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={[st.userWrap, { opacity: 0.6 }]} testID="msg-sending">
       {text ? (
@@ -953,7 +1041,7 @@ function SendingRow({ text, files }: { text: string; files: number }) {
         </View>
       ) : null}
       <View style={st.bubbleFoot}>
-        <ActivityIndicator size={10} color={colors.subtle} />
+        <ActivityIndicator size={12} color={colors.subtle} />
         <Text style={st.queued}>
           enviando…{files ? ` · ${files} ${files === 1 ? 'anexo' : 'anexos'}` : ''}
         </Text>
@@ -998,6 +1086,8 @@ export const MessageRow = memo(function MessageRow({
   row: Row
   onToggleOld: () => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = useRow()
   if (row.kind === 'draft')
     return (
@@ -1014,8 +1104,7 @@ export const MessageRow = memo(function MessageRow({
   if (row.kind === 'divider')
     return (
       <View style={st.divider} testID="compaction-divider">
-        <View style={st.markerLine} />
-        <Ionicons name="layers-outline" size={13} color={colors.accentStrong} />
+        <Ionicons name="layers-outline" size={14} color={colors.subtle} />
         <Text style={st.dividerText}>
           Conversa compactada · {row.count}{' '}
           {row.count === 1 ? 'mensagem resumida' : 'mensagens resumidas'}
@@ -1023,35 +1112,13 @@ export const MessageRow = memo(function MessageRow({
         <Pressable onPress={onToggleOld} hitSlop={8}>
           <Text style={st.link}>{row.showOld ? 'Ocultar' : 'Mostrar'}</Text>
         </Pressable>
-        <View style={st.markerLine} />
       </View>
     )
   const { msg } = row
   const info = row.switcherAbove ? c.siblings.get(msg.id) : undefined
   const onLong = c.live?.onLongPress
-  if (onLong)
-    return (
-      <Pressable
-        onLongPress={() => onLong(msg)}
-        delayLongPress={320}
-        style={({ pressed }) => [
-          st.row,
-          row.old && { opacity: 0.55 },
-          pressed && { backgroundColor: 'rgba(255,255,255,0.025)' }
-        ]}
-        testID={`row-${msg.id}`}
-      >
-        {row.dayStart ? <DayPill label={dayLabel(msg.createdAt, c.now)} /> : null}
-        {info ? (
-          <View style={{ flexDirection: 'row', paddingTop: 4 }}>
-            <BranchSwitcher info={info} onSelect={c.onSelectBranch} local={c.localOverride} />
-          </View>
-        ) : null}
-        <MessageBody msg={msg} old={row.old} />
-      </Pressable>
-    )
-  return (
-    <View style={[st.row, row.old && { opacity: 0.55 }]}>
+  const content = (
+    <>
       {row.dayStart ? <DayPill label={dayLabel(msg.createdAt, c.now)} /> : null}
       {info ? (
         <View style={{ flexDirection: 'row', paddingTop: 4 }}>
@@ -1059,204 +1126,178 @@ export const MessageRow = memo(function MessageRow({
         </View>
       ) : null}
       <MessageBody msg={msg} old={row.old} />
-    </View>
+    </>
+  )
+  // tocar mostra/esconde os metadados desta mensagem; o toque longo abre as ações
+  if (onLong)
+    return (
+      <Pressable
+        onPress={() => toggleMeta(msg.id)}
+        onLongPress={() => onLong(msg)}
+        delayLongPress={320}
+        style={({ pressed }) => [st.row, row.old && st.old, pressed && st.rowPressed]}
+        testID={`row-${msg.id}`}
+      >
+        {content}
+      </Pressable>
+    )
+  return (
+    <Pressable
+      onPress={() => toggleMeta(msg.id)}
+      // só o toque: os filhos continuam com a própria acessibilidade
+      accessible={false}
+      style={[st.row, row.old && st.old]}
+    >
+      {content}
+    </Pressable>
   )
 })
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   row: { paddingHorizontal: 16 },
+  rowPressed: { backgroundColor: c.hover },
+  old: { opacity: 0.55 },
   italic: { fontStyle: 'italic' },
-  userWrap: { alignItems: 'flex-end', gap: 5, paddingVertical: 6 },
+  // ---- usuário
+  userWrap: { alignItems: 'flex-end', gap: 4, paddingVertical: 6 },
   bubble: {
-    maxWidth: '88%',
-    borderRadius: 18,
-    borderBottomRightRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.elevated,
+    maxWidth: '85%',
+    borderRadius: radius.xl,
+    backgroundColor: c.bubble,
     paddingHorizontal: 14,
-    paddingVertical: 9
+    paddingVertical: 10
   },
-  bubbleAccent: { borderColor: 'rgba(167,139,250,0.3)', backgroundColor: 'rgba(139,92,246,0.1)' },
-  bubbleText: { color: colors.fg, fontSize: 15, lineHeight: 22 },
+  bubbleOrigin: { backgroundColor: c.accentSoft },
+  bubbleText: { color: c.onBubble, fontSize: 16, lineHeight: 24 },
+  bubbleOriginText: { color: c.fg },
   bubbleFoot: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 22,
-    paddingRight: 2
+    minHeight: 24,
+    paddingRight: 4
   },
-  origin: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '88%' },
+  origin: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '85%' },
+  originText: { color: c.accentStrong, fontSize: 12, fontWeight: '500' },
   openFile: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    maxWidth: '88%',
-    paddingRight: 2
+    maxWidth: '85%',
+    paddingRight: 4
   },
-  openFileLabel: { color: colors.subtle, fontSize: 11, flexShrink: 0 },
-  openFilePath: { flexShrink: 1, color: colors.muted, fontSize: 11, fontFamily: font.mono },
+  openFileLabel: { color: c.subtle, fontSize: 12, flexShrink: 0 },
+  openFilePath: { flexShrink: 1, color: c.muted, fontSize: 12, fontFamily: font.mono },
   openFileLink: { textDecorationLine: 'underline' },
+  sheetBlock: { paddingHorizontal: 8, paddingBottom: 8 },
   mention: {
-    color: colors.accentStrong,
-    backgroundColor: 'rgba(139,92,246,0.12)',
+    color: c.accentStrong,
+    backgroundColor: c.accentSoft,
     fontFamily: font.mono,
-    fontSize: 14
+    fontSize: 15
   },
-  originText: { color: 'rgba(167,139,250,0.9)', fontSize: 11, fontWeight: '500' },
-  queued: { color: colors.subtle, fontSize: 11 },
+  // dentro do balão: a cor do texto do balão (= `.user-bubble` do desktop)
+  mentionOnBubble: { color: c.onBubble, backgroundColor: alpha(c.onBubble, 14) },
+  queued: { color: c.subtle, fontSize: 12 },
+  // ---- assistente
   assistant: { paddingVertical: 6 },
   assistantFoot: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 26,
-    marginTop: 4
+    minHeight: 28,
+    marginTop: 2
   },
-  usage: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  usage: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  usageText: {
+    flex: 1,
+    color: c.subtle,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums']
+  },
   searchChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  // Chip: pílula de 24, `hover`, 12, sem borda
   searchChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     alignSelf: 'flex-start',
-    borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    paddingHorizontal: 7,
-    paddingVertical: 3
+    height: 24,
+    borderRadius: radius.pill,
+    backgroundColor: c.hover,
+    paddingHorizontal: 10
   },
-  searchChipText: { color: colors.subtle, fontSize: 11.5 },
-  searchDetail: { color: colors.subtle, fontSize: 12, lineHeight: 17, maxWidth: 320 },
-  searchQuery: { fontFamily: font.mono, color: colors.muted },
-  usageText: { flex: 1, color: colors.faint, fontSize: 11, fontVariant: ['tabular-nums'] },
-  reasoning: { marginBottom: 6 },
-  reasonHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    paddingVertical: 3
-  },
-  reasonLabel: { color: colors.subtle, fontSize: 12.5 },
-  reasonBox: {
-    marginTop: 6,
-    paddingLeft: 12,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.borderStrong
-  },
-  reasonText: { color: colors.subtle, fontSize: 13, lineHeight: 20 },
+  searchChipText: { color: c.subtle, fontSize: 12 },
+  searchDetail: { color: c.subtle, fontSize: 13, lineHeight: 18, maxWidth: 320 },
+  searchQuery: { fontFamily: font.mono, color: c.muted },
+  reasoning: { marginBottom: 4 },
+  reasonText: { color: c.subtle, fontSize: 14, lineHeight: 21 },
   interrupted: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     alignSelf: 'flex-start',
     marginTop: 6,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    backgroundColor: 'rgba(255,255,255,0.04)'
+    height: 24,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    backgroundColor: c.hover
   },
-  interruptedText: { color: colors.subtle, fontSize: 11 },
+  interruptedText: { color: c.subtle, fontSize: 12 },
   error: {
     flexDirection: 'row',
-    gap: 8,
-    marginVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(248,113,113,0.25)',
-    backgroundColor: 'rgba(248,113,113,0.06)',
-    paddingHorizontal: 12,
-    paddingVertical: 9
-  },
-  errorText: { flex: 1, color: colors.danger, fontFamily: font.mono, fontSize: 12, lineHeight: 18 },
-  compaction: {
-    marginVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(139,92,246,0.25)',
-    backgroundColor: 'rgba(139,92,246,0.05)',
-    overflow: 'hidden'
-  },
-  compHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingLeft: 12,
-    paddingRight: 4,
-    paddingTop: 8
-  },
-  compTitle: { color: 'rgba(230,230,234,0.9)', fontSize: 13, fontWeight: '500' },
-  compSub: { flex: 1, color: colors.subtle, fontSize: 11.5 },
-  compBody: { paddingHorizontal: 12 },
-  compClamp: { maxHeight: 132, overflow: 'hidden' },
-  compFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8
+    marginVertical: 6,
+    borderRadius: radius.md,
+    backgroundColor: c.dangerSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12
   },
-  compMeta: { flex: 1, color: colors.faint, fontSize: 11, textAlign: 'right' },
-  link: { color: colors.accentStrong, fontSize: 12.5 },
-  markerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  markerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  markerPill: {
+  errorText: { flex: 1, color: c.fg, fontSize: 14, lineHeight: 20 },
+  errorInline: { color: c.danger, fontSize: 14, lineHeight: 20 },
+  // ---- passos (sem caixa)
+  step: { marginVertical: 2 },
+  preview: { color: c.muted, fontSize: 14, lineHeight: 20 },
+  metaText: { color: c.subtle, fontSize: 12 },
+  compClamp: { maxHeight: 132, overflow: 'hidden' },
+  compFoot: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 24 },
+  compMeta: { flex: 1, color: c.subtle, fontSize: 12, textAlign: 'right' },
+  link: { color: c.accentStrong, fontSize: 13, fontWeight: '500' },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
+  // ---- marcadores de sistema: centralizados, 13 `subtle`, sem linhas laterais
+  marker: { paddingTop: 8, paddingBottom: 12 },
+  markerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    maxWidth: '78%',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(23,23,30,0.9)',
-    paddingHorizontal: 10,
-    paddingVertical: 3
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 24,
+    paddingHorizontal: 24
   },
-  markerText: { flexShrink: 1, color: colors.muted, fontSize: 11, textAlign: 'center' },
-  markerDetails: { marginTop: 8, marginHorizontal: 24, gap: 3 },
-  callback: {
-    marginVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(16,16,21,0.7)',
-    overflow: 'hidden'
-  },
-  callbackHead: {
-    minHeight: 40,
+  markerText: { flexShrink: 1, color: c.subtle, fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  markerDetails: { marginTop: 8, marginHorizontal: 24, gap: 4 },
+  markerDetail: { color: c.subtle, fontSize: 12 },
+  synthetic: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 11
+    minHeight: 28,
+    paddingVertical: 4
   },
-  callbackTitle: { flex: 1, color: 'rgba(230,230,234,0.9)', fontSize: 13 },
-  callbackBody: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 4
-  },
-  callbackPreview: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  callbackOpen: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingBottom: 9
-  },
-  synthetic: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 6 },
-  synthLine: { width: 14, height: 1, backgroundColor: colors.borderStrong },
-  synthLabel: { color: colors.subtle, fontSize: 12, flexShrink: 0 },
-  synthText: { flex: 1, color: colors.faint, fontFamily: font.mono, fontSize: 11 },
+  synthLabel: { color: c.subtle, fontSize: 13, flexShrink: 0 },
+  synthText: { flex: 1, color: c.faint, fontFamily: font.mono, fontSize: 12 },
   divider: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 7,
+    justifyContent: 'center',
+    gap: 6,
     paddingHorizontal: 16,
-    paddingVertical: 14
+    paddingTop: 8,
+    paddingBottom: 16
   },
-  dividerText: { color: colors.subtle, fontSize: 11.5, flexShrink: 1 },
+  dividerText: { color: c.subtle, fontSize: 13, flexShrink: 1, textAlign: 'center' },
   typing: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
-  typingText: { color: colors.subtle, fontSize: 13 }
-})
+  typingText: { color: c.muted, fontSize: 14 }
+}))

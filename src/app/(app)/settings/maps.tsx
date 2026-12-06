@@ -4,7 +4,7 @@
 // (sincronizados). Tela com FLAG_SECURE (chave).
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { testGoogleWeatherKey } from '@shared/googleWeather'
 import {
   PLACES_PROVIDER_META,
@@ -20,11 +20,13 @@ import { Banner, Card } from '@/ui/Card'
 import { useSecureScreen } from '@/ui/secure'
 import { TextField } from '@/ui/TextField'
 import { useToast } from '@/ui/Toast'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 
 export default function MapsSettings() {
   useSecureScreen()
   const toast = useToast()
+  const s = useStyles()
+  const { colors } = useTheme()
   const version = useSettingsVersion()
   const st = readAt(version, () => settings.maps())
   const [error, setError] = useState<string | null>(null)
@@ -225,9 +227,9 @@ function KeyEditor({
   )
 }
 
-const s = StyleSheet.create({
-  label: { color: colors.fg, fontSize: 15, fontWeight: '500', marginBottom: spacing.sm },
-  hint: { color: colors.subtle, fontSize: 12.5, lineHeight: 17, marginTop: spacing.sm },
-  keyLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  keyText: { flex: 1, color: colors.muted, fontSize: 13, fontFamily: 'monospace' }
-})
+const useStyles = makeStyles((c) => ({
+  label: { color: c.fg, fontSize: 16, fontWeight: '500' },
+  hint: { color: c.subtle, fontSize: 14, lineHeight: 20 },
+  keyLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  keyText: { flex: 1, color: c.muted, fontSize: 13, fontFamily: 'monospace' }
+}))

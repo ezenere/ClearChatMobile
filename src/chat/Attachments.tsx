@@ -22,7 +22,7 @@ import type { AttachmentKind, AttachmentMeta, ContentPart } from '@shared/types'
 import { useAttachment, useAttachmentSource } from '@/data/react'
 import { useToast } from '@/ui/Toast'
 import type { IconName } from '@/ui/Button'
-import { colors, font, radius } from '@/ui/theme'
+import { font, makeStyles, radius, useTheme, type Colors } from '@/ui/theme'
 
 const KIND_ICON: Record<AttachmentKind, IconName> = {
   image: 'image-outline',
@@ -30,11 +30,14 @@ const KIND_ICON: Record<AttachmentKind, IconName> = {
   audio: 'musical-notes-outline',
   text: 'document-outline'
 }
-const KIND_TINT: Record<AttachmentKind, { fg: string; bg: string }> = {
-  image: { fg: colors.accentStrong, bg: colors.accentSoft },
-  pdf: { fg: 'rgba(248,113,113,0.9)', bg: 'rgba(248,113,113,0.1)' },
-  audio: { fg: 'rgba(74,222,128,0.9)', bg: 'rgba(74,222,128,0.1)' },
-  text: { fg: colors.muted, bg: 'rgba(255,255,255,0.05)' }
+/** Tom do ícone de cada tipo (texto/ícone + fundo suave). */
+function kindTint(c: Colors): Record<AttachmentKind, { fg: string; bg: string }> {
+  return {
+    image: { fg: c.accentStrong, bg: c.accentSoft },
+    pdf: { fg: c.danger, bg: c.dangerSoft },
+    audio: { fg: c.success, bg: c.successSoft },
+    text: { fg: c.muted, bg: c.active }
+  }
 }
 
 function ImageViewer({
@@ -106,7 +109,7 @@ function ImageViewer({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={st.viewer} testID="image-viewer">
+      <View style={vw.viewer} testID="image-viewer">
         <GestureDetector gesture={gesture}>
           <Animated.View style={[StyleSheet.absoluteFill, style]}>
             <Image
@@ -118,17 +121,17 @@ function ImageViewer({
             />
           </Animated.View>
         </GestureDetector>
-        <View style={[st.viewerBar, { paddingTop: insets.top + 6 }]}>
+        <View style={[vw.viewerBar, { paddingTop: insets.top + 6 }]}>
           <Pressable
             onPress={onClose}
             hitSlop={10}
             accessibilityLabel="Fechar"
             testID="image-viewer-close"
-            style={st.viewerBtn}
+            style={vw.viewerBtn}
           >
-            <Ionicons name="close" size={24} color="#fff" />
+            <Ionicons name="close" size={24} color={VIEWER_FG} />
           </Pressable>
-          <Text style={st.viewerName} numberOfLines={1}>
+          <Text style={vw.viewerName} numberOfLines={1}>
             {name}
           </Text>
           {memoryOnly ? null : (
@@ -140,9 +143,9 @@ function ImageViewer({
               }
               hitSlop={10}
               accessibilityLabel="Compartilhar"
-              style={st.viewerBtn}
+              style={vw.viewerBtn}
             >
-              <Ionicons name="share-outline" size={22} color="#fff" />
+              <Ionicons name="share-outline" size={22} color={VIEWER_FG} />
             </Pressable>
           )}
         </View>
@@ -167,6 +170,8 @@ export const ImageThumb = memo(function ImageThumb({
   maxWidth?: number
   maxHeight?: number
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const a = useAttachment(file, true)
   const memoryOnly = !!useAttachmentSource().memoryOnly
   const [ratio, setRatio] = useState<number | null>(null)
@@ -244,11 +249,14 @@ export const FileChip = memo(function FileChip({
   meta: AttachmentMeta
   text?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   const body = text != null ? textFileBody(text) : null
   const a = useAttachment(body == null ? meta.file : null, false)
   const toast = useToast()
-  const tint = KIND_TINT[meta.kind] ?? KIND_TINT.text
+  const tints = kindTint(colors)
+  const tint = tints[meta.kind] ?? tints.text
   const openFile = async () => {
     if (body != null) {
       setOpen((o) => !o)
@@ -279,7 +287,7 @@ export const FileChip = memo(function FileChip({
     <View style={[st.fileWrap, open && { alignSelf: 'stretch' }]}>
       <Pressable
         onPress={() => void openFile()}
-        style={({ pressed }) => [st.chip, pressed && { backgroundColor: colors.hover }]}
+        style={({ pressed }) => [st.chip, pressed && { backgroundColor: colors.active }]}
         accessibilityLabel={`Abrir ${meta.name}`}
         testID="attachment-file"
       >
@@ -333,6 +341,8 @@ export function MessageAttachments({
   parts: ContentPart[]
   align?: 'end' | 'start'
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const items = parts.filter((p) => p._attachment || (p.type === 'text' && p._skill))
   if (!items.length) return null
   return (
@@ -341,7 +351,7 @@ export function MessageAttachments({
         if (p.type === 'text' && p._skill)
           return (
             <View key={i} style={[st.chip, st.skill]}>
-              <View style={[st.chipIcon, { backgroundColor: 'rgba(139,92,246,0.15)' }]}>
+              <View style={[st.chipIcon, { backgroundColor: colors.accentSoft }]}>
                 <Ionicons name="bulb-outline" size={16} color={colors.accentStrong} />
               </View>
               <View style={st.chipText}>
@@ -369,80 +379,76 @@ export function MessageAttachments({
   )
 }
 
-const st = StyleSheet.create({
-  list: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: '88%' },
-  thumb: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg
-  },
+const useStyles = makeStyles((c) => ({
+  list: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: '85%' },
+  // miniatura: raio 12, sem borda (o fundo só aparece enquanto a imagem carrega)
+  thumb: { borderRadius: radius.md, backgroundColor: c.surface },
   thumbLoading: {
     height: 110,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    backgroundColor: c.surface,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 10
+    paddingHorizontal: 12
   },
-  loadingText: { color: colors.subtle, fontSize: 11 },
+  loadingText: { color: c.subtle, fontSize: 12 },
   missing: {
     width: 170,
     paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(248,113,113,0.25)',
-    backgroundColor: 'rgba(248,113,113,0.05)',
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    backgroundColor: c.dangerSoft,
     alignItems: 'center',
-    gap: 3
+    gap: 4
   },
-  missingText: { color: colors.danger, fontSize: 12 },
-  missingName: { color: colors.subtle, fontSize: 11 },
-  retry: { color: colors.accentStrong, fontSize: 11, marginTop: 2 },
+  missingText: { color: c.danger, fontSize: 13 },
+  missingName: { color: c.subtle, fontSize: 12 },
+  retry: { color: c.accentStrong, fontSize: 12, fontWeight: '500', marginTop: 2 },
   fileWrap: { maxWidth: '100%' },
+  // chip de arquivo: pílula `hover`, sem borda
   chip: {
     height: 48,
     maxWidth: 290,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingLeft: 6,
-    paddingRight: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(23,23,30,0.7)'
+    paddingLeft: 7,
+    paddingRight: 14,
+    borderRadius: radius.pill,
+    backgroundColor: c.hover
   },
-  skill: { borderColor: 'rgba(139,92,246,0.25)', backgroundColor: 'rgba(139,92,246,0.08)' },
+  skill: { backgroundColor: c.accentSoft },
   chipIcon: {
     width: 34,
     height: 34,
-    borderRadius: 9,
+    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center'
   },
   chipText: { flexShrink: 1, minWidth: 60 },
-  chipName: { color: 'rgba(230,230,234,0.92)', fontSize: 13 },
-  chipSub: { color: colors.subtle, fontSize: 11.5 },
+  chipName: { color: c.fg, fontSize: 14 },
+  chipSub: { color: c.subtle, fontSize: 12 },
   textBody: {
     marginTop: 6,
     maxHeight: 320,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(11,11,15,0.7)',
-    padding: 10
+    backgroundColor: c.control,
+    paddingHorizontal: 12,
+    paddingVertical: 10
   },
   textBodyText: {
-    color: 'rgba(230,230,234,0.85)',
+    color: c.muted,
     fontFamily: font.mono,
-    fontSize: 12,
+    fontSize: 12.5,
     lineHeight: 18
-  },
+  }
+}))
+
+// Visualizador em tela cheia: mídia (exceção do DESIGN.md §2) — fundo preto e controles brancos em
+// qualquer tema, como as galerias do sistema.
+const VIEWER_FG = '#fff'
+const vw = StyleSheet.create({
   viewer: { flex: 1, backgroundColor: '#000' },
   viewerBar: {
     position: 'absolute',

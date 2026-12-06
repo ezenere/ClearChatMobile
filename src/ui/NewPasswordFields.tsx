@@ -4,7 +4,7 @@ import { useMemo, useRef, type ComponentRef } from 'react'
 import { StyleSheet, Text, TextInput, View } from 'react-native'
 import { passwordStrength } from '@vendor/site/lib/password'
 import { TextField } from './TextField'
-import { colors, spacing } from './theme'
+import { spacing, useTheme, type Colors } from './theme'
 
 export function useNewPassword(pw: string, confirm: string, email: string) {
   const strength = useMemo(() => passwordStrength(pw, email), [pw, email])
@@ -12,9 +12,12 @@ export function useNewPassword(pw: string, confirm: string, email: string) {
   return { strength, mismatch, ok: strength.ok && pw === confirm && pw.length > 0 }
 }
 
-const BAR_COLORS = [colors.danger, colors.danger, colors.warning, colors.success, colors.success]
+/** Cor de cada nota de força (0–4) no tema atual. */
+const barColors = (c: Colors) => [c.danger, c.danger, c.warning, c.success, c.success]
 
 function Meter({ score, label, empty }: { score: number; label: string; empty: boolean }) {
+  const { colors } = useTheme()
+  const BAR_COLORS = barColors(colors)
   return (
     <View style={styles.meter} accessibilityLabel={empty ? undefined : `Força da senha: ${label}`}>
       <View style={styles.bars}>
@@ -111,5 +114,5 @@ const styles = StyleSheet.create({
   meter: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: 2 },
   bars: { flex: 1, flexDirection: 'row', gap: 4 },
   bar: { flex: 1, height: 4, borderRadius: 2 },
-  meterLabel: { fontSize: 12.5, fontWeight: '600', minWidth: 92, textAlign: 'right' }
+  meterLabel: { fontSize: 13, fontWeight: '500', minWidth: 92, textAlign: 'right' }
 })

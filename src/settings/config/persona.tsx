@@ -53,13 +53,13 @@ import { useToolSearchCapsVersion } from '@/settings/useToolSearch'
 import { useVoiceCallInheritance } from '@/settings/voiceUi'
 import { BottomBarButton } from '@/ui/BottomBar'
 import { TextButton } from '@/ui/Button'
-import { Banner, Card, Divider, ToggleRow } from '@/ui/Card'
+import { Banner, Card, ToggleRow } from '@/ui/Card'
 import { Chip, Chips } from '@/ui/Help'
 import { TextField } from '@/ui/TextField'
 import { useToast } from '@/ui/Toast'
 import { spacing } from '@/ui/theme'
 import { TreePage } from '../tree/TreePage'
-import { MemoryBox, TOOL_HELP, configStyles, countOn, onOff } from './common'
+import { Group, MemoryBox, TOOL_HELP, countOn, onOff } from './common'
 import { configTree, type ConfigSpec } from './tree'
 
 function loadDefaults() {
@@ -245,7 +245,7 @@ function PersonaHead({ c }: { c: PersonaCtx }) {
           accessibilityLabel="Escolher ícone"
           testID="persona-icon"
         >
-          <ChatAvatar icon={c.icon} size={52} />
+          <ChatAvatar icon={c.icon} size={48} />
         </Pressable>
         <View style={{ flex: 1 }}>
           <TextField
@@ -475,10 +475,9 @@ const PERSONA_SPEC: ConfigSpec<PersonaCtx> = {
   'tools/list/phone': {
     summary: (c) => countOn(c.portable, c.tools),
     render: (c) => (
-      <Card padded={false}>
-        {c.portable.map((t, i) => (
-          <View key={t} style={configStyles.toolRow}>
-            {i ? <Divider /> : null}
+      <Group>
+        {c.portable.map((t) => (
+          <View key={t}>
             <ToggleRow
               title={toolLabel(t)}
               help={TOOL_HELP[t] ?? locationToolHelp(t)}
@@ -496,7 +495,7 @@ const PERSONA_SPEC: ConfigSpec<PersonaCtx> = {
             />
           </View>
         ))}
-      </Card>
+      </Group>
     )
   },
   'tools/list/other': {

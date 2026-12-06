@@ -3,7 +3,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter } from 'expo-router'
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import { formatWait } from '@/account/errors'
 import { account } from '@/account/native'
 import { useAction, useSession } from '@/account/react'
@@ -13,7 +13,7 @@ import { Banner, Card } from '@/ui/Card'
 import { CODE_LENGTH, CodeInput } from '@/ui/CodeInput'
 import { Hero, Screen, ScreenHeader } from '@/ui/Screen'
 import { TextField } from '@/ui/TextField'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 function useNow(ms = 1000): number {
   const [now, setNow] = useState(() => Date.now())
@@ -27,6 +27,8 @@ function useNow(ms = 1000): number {
 export default function Code() {
   const s = useSession()
   const router = useRouter()
+  const styles = useStyles()
+  const { colors } = useTheme()
   const now = useNow()
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   const [code, setCode] = useState('')
@@ -138,8 +140,10 @@ export default function Code() {
             accessibilityLabel={`Nome deste aparelho: ${name}. Alterar`}
             style={({ pressed }) => [styles.device, pressed && { backgroundColor: colors.hover }]}
           >
-            <Ionicons name="phone-portrait-outline" size={18} color={colors.accentStrong} />
-            <View style={{ flex: 1 }}>
+            <View style={styles.tile}>
+              <Ionicons name="phone-portrait-outline" size={18} color={colors.subtle} />
+            </View>
+            <View style={styles.flex}>
               <Text style={styles.deviceLabel}>Nome deste aparelho</Text>
               <Text style={styles.deviceName} numberOfLines={1}>
                 {name || account.defaultDeviceName}
@@ -180,21 +184,32 @@ export default function Code() {
   )
 }
 
-const styles = StyleSheet.create({
-  sub: { color: colors.muted, fontSize: 15, lineHeight: 22 },
-  email: { color: colors.fg, fontWeight: '600' },
+const useStyles = makeStyles((c) => ({
+  sub: { color: c.muted, fontSize: 16, lineHeight: 23 },
+  email: { color: c.fg, fontWeight: '600' },
+  flex: { flex: 1, gap: 2 },
   deviceCard: { marginTop: spacing.xs },
   device: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+    minHeight: 60,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md
   },
+  // tile de ícone neutro (DESIGN.md §5)
+  tile: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   deviceEdit: { padding: spacing.lg },
-  deviceLabel: { color: colors.subtle, fontSize: 12.5 },
-  deviceName: { color: colors.fg, fontSize: 15, fontWeight: '500' },
-  change: { color: colors.accentStrong, fontSize: 14.5, fontWeight: '600' },
+  deviceLabel: { color: c.subtle, fontSize: 13 },
+  deviceName: { color: c.fg, fontSize: 16, fontWeight: '500' },
+  change: { color: c.accentStrong, fontSize: 15, fontWeight: '500' },
   links: { alignItems: 'center', gap: 2 },
-  tip: { color: colors.subtle, fontSize: 12.5, textAlign: 'center' }
-})
+  tip: { color: c.subtle, fontSize: 13, textAlign: 'center' }
+}))

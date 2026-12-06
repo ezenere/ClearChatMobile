@@ -4,12 +4,13 @@
 // o nível herdado — tocar nela volta a herdar (sem opção "herdar" duplicada).
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Fragment, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import { EFFORT_ORDER, PARAM_KEYS, paramRules, type ParamKey } from '@shared/modelParams'
 import { providerKind } from '@shared/providerKinds'
 import type { ChatParams, ModelInfo, Provider, ReasoningEffort } from '@shared/types'
 import { Chip } from '@/ui/Help'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
+import { Group } from './config/common'
 
 const PARAM_UI: Record<
   Exclude<ParamKey, 'reasoning_effort'>,
@@ -58,46 +59,54 @@ export function ParamsEditor({
    */
   inheritedEffort?: { value: ReasoningEffort | undefined; own: boolean; revert: () => void }
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const rules = paramRules({ kind: providerKind(provider), model, info })
   const wrapped = (k: ParamKey, row: ReactNode): ReactNode => (
     <Fragment key={k}>{wrap ? wrap(k, row) : row}</Fragment>
   )
+  const levels = rules.effort
+    ? [undefined, ...EFFORT_ORDER.filter((e) => rules.effort!.levels.includes(e))]
+    : []
+  // escolha curta (até 4) = segmentado; mais que isso = pílulas que quebram linha
+  const seg = levels.length <= 4
+  const hidden = PARAM_KEYS.filter((k) => !rules.supported.includes(k))
   return (
     <View style={st.box}>
-      {PARAM_KEYS.filter((k) => k !== 'reasoning_effort' && rules.supported.includes(k)).map(
-        (k) => {
-          const ui = PARAM_UI[k as Exclude<ParamKey, 'reasoning_effort'>]
-          const v = params[k] as number | undefined
-          return wrapped(
-            k,
-            <View style={st.paramRow}>
-              <Text style={st.paramLabel}>{ui.label}</Text>
-              <TextInput
-                testID={`param-${k}`}
-                value={v === undefined ? '' : String(v)}
-                placeholder="padrão"
-                placeholderTextColor={colors.faint}
-                keyboardType="decimal-pad"
-                onChangeText={(t) => {
-                  const n = Number(t.replace(',', '.'))
-                  if (!t.trim()) onParam(k, undefined)
-                  else if (Number.isFinite(n))
-                    onParam(k, Math.min(ui.max, Math.max(ui.min, ui.int ? Math.round(n) : n)))
-                }}
-                style={st.paramInput}
-              />
-            </View>
-          )
-        }
-      )}
-      {rules.effort
-        ? wrapped(
-            'reasoning_effort',
-            <View style={{ gap: 6 }}>
-              <Text style={st.paramLabel}>Raciocínio</Text>
-              <View style={st.wrap}>
-                {[undefined, ...EFFORT_ORDER.filter((e) => rules.effort!.levels.includes(e))].map(
-                  (e) => {
+      <Group>
+        {PARAM_KEYS.filter((k) => k !== 'reasoning_effort' && rules.supported.includes(k)).map(
+          (k) => {
+            const ui = PARAM_UI[k as Exclude<ParamKey, 'reasoning_effort'>]
+            const v = params[k] as number | undefined
+            return wrapped(
+              k,
+              <View style={st.paramRow}>
+                <Text style={st.paramLabel}>{ui.label}</Text>
+                <TextInput
+                  testID={`param-${k}`}
+                  value={v === undefined ? '' : String(v)}
+                  placeholder="padrão"
+                  placeholderTextColor={colors.faint}
+                  keyboardType="decimal-pad"
+                  onChangeText={(t) => {
+                    const n = Number(t.replace(',', '.'))
+                    if (!t.trim()) onParam(k, undefined)
+                    else if (Number.isFinite(n))
+                      onParam(k, Math.min(ui.max, Math.max(ui.min, ui.int ? Math.round(n) : n)))
+                  }}
+                  style={st.paramInput}
+                />
+              </View>
+            )
+          }
+        )}
+        {rules.effort
+          ? wrapped(
+              'reasoning_effort',
+              <View style={st.effort}>
+                <Text style={st.paramLabel}>Raciocínio</Text>
+                <View style={seg ? st.seg : st.pills}>
+                  {levels.map((e) => {
                     const on = params.reasoning_effort === e
                     const star = !!inheritedEffort && inheritedEffort.value === e
                     return (
@@ -108,33 +117,40 @@ export function ParamsEditor({
                             ? inheritedEffort.revert()
                             : onParam('reasoning_effort', e)
                         }
-                        style={[st.chip, on && st.chipOn]}
+                        style={({ pressed }) =>
+                          seg
+                            ? [st.segItem, on && st.segOn]
+                            : [st.pill, pressed && !on && st.pillPressed, on && st.pillOn]
+                        }
                         accessibilityLabel={`${e ? (EFFORT_LABEL[e] ?? e) : 'padrão'}${star ? ' (★ herdado da persona)' : ''}`}
                         testID={`effort-${e ?? 'padrao'}${star ? '-star' : ''}`}
                       >
-                        <Text style={[st.chipText, on && { color: colors.fg }]}>
+                        <Text
+                          style={[st.optText, on && (seg ? st.segTextOn : st.pillTextOn)]}
+                          numberOfLines={1}
+                        >
                           {e ? (EFFORT_LABEL[e] ?? e) : 'padrão'}
                         </Text>
                         {star ? (
                           <Ionicons
                             name="star"
-                            size={10}
-                            color={on ? colors.accentStrong : colors.subtle}
+                            size={11}
+                            color={on ? colors.accentStrong : colors.faint}
                           />
                         ) : null}
                       </Pressable>
                     )
-                  }
-                )}
+                  })}
+                </View>
               </View>
-            </View>
-          )
-        : null}
-      {PARAM_KEYS.some((k) => !rules.supported.includes(k)) ? (
+            )
+          : null}
+      </Group>
+      {hidden.length ? (
         <View style={st.hidden}>
           <Chip
-            label={`${PARAM_KEYS.filter((k) => !rules.supported.includes(k)).length} ocultos`}
-            detail={`O modelo não aceita: ${PARAM_KEYS.filter((k) => !rules.supported.includes(k)).join(', ')} — esses não vão na request.`}
+            label={`${hidden.length} ocultos`}
+            detail={`O modelo não aceita: ${hidden.join(', ')} — esses não vão na request.`}
             testID="params-hidden"
           />
         </View>
@@ -151,40 +167,67 @@ export function withParam(p: ChatParams, k: ParamKey, v: number | string | undef
   return next as ChatParams
 }
 
-const st = StyleSheet.create({
-  box: {
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: 12,
-    gap: 10
-  },
-  hidden: { flexDirection: 'row' },
-  paramRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  paramLabel: { flex: 1, color: colors.fg, fontSize: 14 },
+const useStyles = makeStyles((c, t) => ({
+  box: { gap: spacing.md },
+  hidden: { flexDirection: 'row', marginLeft: 4 },
+  // um parâmetro = linha de grupo com o número à direita (= NumberField: `hover`, sem borda)
+  paramRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  paramLabel: { flex: 1, color: c.fg, fontSize: 16 },
   paramInput: {
-    width: 110,
-    color: colors.fg,
-    fontSize: 14,
+    width: 104,
+    minHeight: 40,
+    color: c.fg,
+    fontSize: 15,
     textAlign: 'right',
     paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderStrong
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: c.hover
   },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: {
+  effort: { gap: spacing.sm, paddingVertical: spacing.sm },
+  optText: { color: c.muted, fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  // até 4 níveis: o segmentado de Configurações
+  seg: {
+    flexDirection: 'row',
+    borderRadius: radius.md,
+    backgroundColor: c.hover,
+    padding: 3,
+    gap: 3
+  },
+  segItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 4,
+    borderRadius: 9
+  },
+  segOn:
+    t.scheme === 'dark'
+      ? { backgroundColor: c.active }
+      : {
+          backgroundColor: c.surface,
+          shadowColor: '#000',
+          shadowOpacity: 0.08,
+          shadowRadius: 3,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1
+        },
+  segTextOn: { color: c.fg },
+  // mais níveis: pílulas de 36 (`hover`; marcada `accentSoft` + `accentStrong`), sem borda
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    height: 36,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border
+    backgroundColor: c.hover
   },
-  chipOn: { backgroundColor: colors.active, borderColor: colors.accent },
-  chipText: { color: colors.muted, fontSize: 13 }
-})
+  pillPressed: { backgroundColor: c.active },
+  pillOn: { backgroundColor: c.accentSoft },
+  pillTextOn: { color: c.accentStrong }
+}))

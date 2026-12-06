@@ -12,13 +12,13 @@ import { followersByPreset } from '@/data/inherit'
 import { store } from '@/data/native'
 import { resolvePresetConfig } from '@/settings/records'
 import { readAt, settings, useSettingsVersion } from '@/settings/react'
+import { Group } from '@/settings/config/common'
 import { Note, Row, SettingsScreen } from '@/settings/ui'
-import { BottomBarButton } from '@/ui/BottomBar'
-import { Card, Divider } from '@/ui/Card'
+import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors } from '@/ui/theme'
+import { useTheme } from '@/ui/theme'
 
 /** "Define modelo, tools…" quando não há descrição (= `presetSummary` do desktop). */
 const LABELS: Record<string, string> = {
@@ -66,6 +66,7 @@ function read() {
 export default function Personas() {
   const router = useRouter()
   const toast = useToast()
+  const { colors } = useTheme()
   const version = useSettingsVersion()
   const { list, defaultId, following } = readAt(version, read)
   const followText = (id: string): string => {
@@ -81,23 +82,14 @@ export default function Personas() {
       title="Personas"
       testID="screen-personas"
       help="Presets de chat: modelo, system prompt, parâmetros, tools e memória. Escolha uma no Novo chat; a estrela marca a que vem selecionada. Toque e segure para mais opções. Sem persona, os chats novos usam os padrões de “Novos chats”."
-      footer={
-        <BottomBarButton
-          title="Nova persona"
-          icon="add"
-          onPress={() => open('new')}
-          testID="persona-add"
-        />
-      }
     >
       {list.length ? (
-        <Card padded={false}>
-          {list.map(({ p, model }, i) => (
+        <Group bare icon>
+          {list.map(({ p, model }) => (
             <View key={p.id}>
-              {i ? <Divider /> : null}
               <Row
                 testID={`persona-row-${p.name}`}
-                left={<ChatAvatar icon={p.icon} size={36} />}
+                left={<ChatAvatar icon={p.icon} size={32} />}
                 title={p.name || 'Persona'}
                 badge={p.id === defaultId ? 'padrão' : null}
                 subtitle={`${model || 'sem modelo'} · ${p.description || summary(p)}${followText(p.id)}`}
@@ -115,17 +107,26 @@ export default function Personas() {
                     <Ionicons
                       name={p.id === defaultId ? 'star' : 'star-outline'}
                       size={20}
-                      color={p.id === defaultId ? colors.accentStrong : colors.subtle}
+                      color={p.id === defaultId ? colors.accentStrong : colors.faint}
                     />
                   </Pressable>
                 }
               />
             </View>
           ))}
-        </Card>
+        </Group>
       ) : (
         <Note>Nenhuma persona.</Note>
       )}
+      <Button
+        title="Nova persona"
+        icon="add"
+        variant="secondary"
+        size="sm"
+        full={false}
+        onPress={() => open('new')}
+        testID="persona-add"
+      />
       <Sheet
         visible={!!menu}
         onClose={() => setMenu(null)}

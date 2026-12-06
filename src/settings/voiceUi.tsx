@@ -5,7 +5,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'expo-router'
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { Provider } from '@shared/types'
 import type { TtsSettings, VoiceCallDefaults } from '@shared/voice'
 import type { VoiceCatalogView } from '@shared/voiceCatalog'
@@ -26,8 +26,9 @@ import { readAt, settings, useSettingsVersion } from '@/settings/react'
 import { Multiline, NumberField, Segmented } from '@/settings/ui'
 import { Button } from '@/ui/Button'
 import { HelpButton } from '@/ui/Help'
+import { Group } from './config/common'
 import { Sheet, SheetItem } from '@/ui/Sheet'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 /**
  * Padrões globais da chamada (`voiceCallDefaults` — o que o ★ herda) e se a voz da chamada
@@ -133,6 +134,8 @@ export function PickRow({
   testID?: string
   disabled?: boolean
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <Pressable
       onPress={onPress}
@@ -146,8 +149,10 @@ export function PickRow({
       accessibilityRole="button"
       accessibilityLabel={title}
     >
-      <Ionicons name={icon} size={19} color={colors.accentStrong} />
-      <View style={{ flex: 1 }}>
+      <View style={st.tile}>
+        <Ionicons name={icon} size={18} color={colors.subtle} />
+      </View>
+      <View style={st.rowText}>
         <Text style={st.rowTitle}>{title}</Text>
         <Text style={st.rowValue} numberOfLines={1}>
           {value}
@@ -158,7 +163,7 @@ export function PickRow({
           </Text>
         ) : null}
       </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+      <Ionicons name="chevron-forward" size={18} color={colors.faint} />
     </Pressable>
   )
 }
@@ -177,6 +182,7 @@ export function VoiceProviderField({
   onChange: (id: string | null) => void
   testID?: string
 }) {
+  const st = useStyles()
   const [open, setOpen] = useState(false)
   const router = useRouter()
   const list = voiceProviders(providers, capability)
@@ -266,6 +272,8 @@ export function CatalogField({
   allowEmpty?: boolean
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const cur = items.find((i) => i.id === value)
@@ -296,7 +304,7 @@ export function CatalogField({
           </Text>
         ) : null}
         <View style={st.search}>
-          <Ionicons name="search" size={16} color={colors.subtle} />
+          <Ionicons name="search" size={18} color={colors.subtle} />
           <TextInput
             value={q}
             onChangeText={setQ}
@@ -307,10 +315,10 @@ export function CatalogField({
             autoCorrect={false}
             testID={testID ? `${testID}-search` : undefined}
           />
-          {loading ? <ActivityIndicator size={14} color={colors.accentStrong} /> : null}
+          {loading ? <ActivityIndicator size={14} color={colors.subtle} /> : null}
           {onRefresh ? (
             <Pressable onPress={onRefresh} hitSlop={8} accessibilityLabel="Atualizar a lista">
-              <Ionicons name="refresh" size={17} color={colors.muted} />
+              <Ionicons name="refresh" size={18} color={colors.subtle} />
             </Pressable>
           ) : null}
         </View>
@@ -357,42 +365,59 @@ export function CatalogField({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // linha de grupo com tile de ícone neutro (= ListItem): título do campo e o valor embaixo
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 12
+    paddingVertical: spacing.md,
+    minHeight: 56
   },
-  rowTitle: { color: colors.muted, fontSize: 12.5 },
-  rowValue: { color: colors.fg, fontSize: 15, marginTop: 1 },
-  rowSub: { color: colors.subtle, fontSize: 12, marginTop: 2, lineHeight: 16 },
+  tile: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  rowText: { flex: 1, gap: 2 },
+  rowTitle: { color: c.fg, fontSize: 16 },
+  rowValue: { color: c.subtle, fontSize: 14, lineHeight: 19 },
+  rowSub: { color: c.subtle, fontSize: 13, lineHeight: 18 },
   warnPad: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  // busca da folha: pílula sem borda (`hover` aparece sobre a folha nos dois esquemas)
   search: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginHorizontal: spacing.lg,
+    gap: spacing.sm,
+    height: 44,
+    marginHorizontal: 4,
     marginBottom: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 10
+    borderRadius: radius.pill,
+    backgroundColor: c.hover,
+    paddingHorizontal: 14
   },
-  searchInput: { flex: 1, color: colors.fg, fontSize: 15, paddingVertical: 9 },
-  err: { color: colors.danger, fontSize: 12.5, marginHorizontal: spacing.lg, marginBottom: 6 },
+  searchInput: { flex: 1, color: c.fg, fontSize: 16, paddingVertical: 0 },
+  err: { color: c.danger, fontSize: 13, marginHorizontal: spacing.sm, marginBottom: 6 },
   hint: {
-    color: colors.subtle,
-    fontSize: 12.5,
-    lineHeight: 17,
-    marginHorizontal: spacing.lg,
+    color: c.subtle,
+    fontSize: 13,
+    lineHeight: 18,
+    marginHorizontal: spacing.sm,
     marginBottom: spacing.sm
-  }
-})
+  },
+  pLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pLabel: { color: c.fg, fontSize: 16 },
+  pLabelStack: { color: c.subtle, fontSize: 13, fontWeight: '500' }
+}))
 
-/** Parâmetros do modelo de voz (specs vendorados do desktop): só os escolhidos são gravados. */
+/**
+ * Parâmetros do modelo de voz (specs vendorados do desktop): só os escolhidos são gravados. Um grupo
+ * próprio (números e escolhas como linhas); os de texto vêm depois, soltos, com o rótulo em cima.
+ */
 export function VoiceParamsEditor({
   specs,
   values,
@@ -405,56 +430,69 @@ export function VoiceParamsEditor({
   testID?: string
 }) {
   if (!specs.length) return null
+  const tidOf = (key: string) => (testID ? `${testID}-${key}` : undefined)
+  const rows = specs.filter(
+    (s) => s.kind === 'number' || s.kind === 'boolean' || s.kind === 'select'
+  )
+  const texts = specs.filter((s) => !rows.includes(s))
   return (
-    <View style={{ gap: spacing.sm }}>
-      {specs.map((s) => {
+    <View style={{ gap: spacing.md }}>
+      {rows.length ? (
+        <Group>
+          {rows.map((s) => {
+            const cur = values[s.key]
+            const tid = tidOf(s.key)
+            if (s.kind === 'number')
+              return (
+                <NumberField
+                  key={s.key}
+                  label={s.label}
+                  value={typeof cur === 'number' ? cur : null}
+                  onChange={(v) => onChange(s.key, v ?? null)}
+                  min={s.min ?? 0}
+                  max={s.max ?? 1}
+                  int={(s.decimals ?? 2) === 0}
+                  placeholder={s.unsetLabel ?? (s.neutral != null ? String(s.neutral) : 'padrão')}
+                  help={s.help || undefined}
+                  testID={tid}
+                />
+              )
+            const options =
+              s.kind === 'boolean'
+                ? [
+                    { value: '__unset', label: 'Padrão' },
+                    { value: 'true', label: 'Sim' },
+                    { value: 'false', label: 'Não' }
+                  ]
+                : [
+                    { value: '__unset', label: s.unsetLabel ?? 'Padrão' },
+                    ...(s.options ?? []).map((o) => ({ value: o.value, label: o.label }))
+                  ]
+            return (
+              <View key={s.key} style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
+                <ParamLabel label={s.label} help={s.help} testID={tid} />
+                <Segmented
+                  options={options}
+                  value={cur === undefined ? '__unset' : String(cur)}
+                  onChange={(o) =>
+                    onChange(
+                      s.key,
+                      o === '__unset' ? null : s.kind === 'boolean' ? o === 'true' : o
+                    )
+                  }
+                  testID={tid}
+                />
+              </View>
+            )
+          })}
+        </Group>
+      ) : null}
+      {texts.map((s) => {
         const cur = values[s.key]
-        const tid = testID ? `${testID}-${s.key}` : undefined
-        if (s.kind === 'number')
-          return (
-            <View key={s.key} style={{ gap: 2 }}>
-              <NumberField
-                label={s.label}
-                value={typeof cur === 'number' ? cur : null}
-                onChange={(v) => onChange(s.key, v ?? null)}
-                min={s.min ?? 0}
-                max={s.max ?? 1}
-                int={(s.decimals ?? 2) === 0}
-                placeholder={s.unsetLabel ?? (s.neutral != null ? String(s.neutral) : 'padrão')}
-                help={s.help || undefined}
-                testID={tid}
-              />
-            </View>
-          )
-        if (s.kind === 'boolean' || s.kind === 'select') {
-          const options =
-            s.kind === 'boolean'
-              ? [
-                  { value: '__unset', label: 'Padrão' },
-                  { value: 'true', label: 'Sim' },
-                  { value: 'false', label: 'Não' }
-                ]
-              : [
-                  { value: '__unset', label: s.unsetLabel ?? 'Padrão' },
-                  ...(s.options ?? []).map((o) => ({ value: o.value, label: o.label }))
-                ]
-          return (
-            <View key={s.key} style={{ gap: 4 }}>
-              <ParamLabel label={s.label} help={s.help} testID={tid} />
-              <Segmented
-                options={options}
-                value={cur === undefined ? '__unset' : String(cur)}
-                onChange={(o) =>
-                  onChange(s.key, o === '__unset' ? null : s.kind === 'boolean' ? o === 'true' : o)
-                }
-                testID={tid}
-              />
-            </View>
-          )
-        }
+        const tid = tidOf(s.key)
         return (
-          <View key={s.key} style={{ gap: 4 }}>
-            <ParamLabel label={s.label} help={s.help} testID={tid} />
+          <View key={s.key} style={{ gap: spacing.sm }}>
+            <ParamLabel label={s.label} help={s.help} testID={tid} stack />
             <Multiline
               value={typeof cur === 'string' ? cur : ''}
               onChangeText={(t) => onChange(s.key, t.trim() ? t : null)}
@@ -469,11 +507,22 @@ export function VoiceParamsEditor({
   )
 }
 
-/** Rótulo de um parâmetro com a ajuda dele no (?). */
-function ParamLabel({ label, help, testID }: { label: string; help?: string; testID?: string }) {
+/** Rótulo de um parâmetro com a ajuda dele no (?) (`stack`: acima de um texto longo, 13/500). */
+function ParamLabel({
+  label,
+  help,
+  testID,
+  stack
+}: {
+  label: string
+  help?: string
+  testID?: string
+  stack?: boolean
+}) {
+  const st = useStyles()
   return (
-    <View style={pst.labelRow}>
-      <Text style={pst.label}>{label}</Text>
+    <View style={[st.pLabelRow, stack && { marginLeft: 4 }]}>
+      <Text style={stack ? st.pLabelStack : st.pLabel}>{label}</Text>
       {help ? (
         <HelpButton title={label} testID={testID ? `${testID}-help` : undefined}>
           {help}
@@ -482,8 +531,3 @@ function ParamLabel({ label, help, testID }: { label: string; help?: string; tes
     </View>
   )
 }
-
-const pst = StyleSheet.create({
-  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { color: colors.muted, fontSize: 13 }
-})

@@ -3,7 +3,6 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { forwardRef, useState, type ComponentRef, type ReactNode } from 'react'
 import {
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -13,7 +12,7 @@ import {
 } from 'react-native'
 import type { IconName } from './Button'
 import { HelpButton } from './Help'
-import { colors, font, radius, spacing } from './theme'
+import { font, makeStyles, radius, spacing, useTheme } from './theme'
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   label?: string
@@ -35,9 +34,11 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
     { label, hint, help, error, icon, secure, mono, inputStyle, below, editable = true, ...rest },
     ref
   ) {
+    const styles = useStyles()
+    const { colors } = useTheme()
     const [focused, setFocused] = useState(false)
     const [reveal, setReveal] = useState(false)
-    const border = error ? colors.danger : focused ? colors.accent : colors.borderStrong
+    const border = error ? colors.danger : focused ? colors.subtle : colors.borderStrong
     return (
       <View style={styles.wrap}>
         {label && help ? (
@@ -50,20 +51,9 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
         ) : label ? (
           <Text style={styles.label}>{label}</Text>
         ) : null}
-        <View
-          style={[
-            styles.box,
-            { borderColor: border, opacity: editable ? 1 : 0.6 },
-            focused && styles.boxFocused
-          ]}
-        >
+        <View style={[styles.box, { borderColor: border, opacity: editable ? 1 : 0.6 }]}>
           {icon ? (
-            <Ionicons
-              name={icon}
-              size={18}
-              color={focused ? colors.accentStrong : colors.subtle}
-              style={styles.icon}
-            />
+            <Ionicons name={icon} size={18} color={colors.subtle} style={styles.icon} />
           ) : null}
           <TextInput
             ref={ref}
@@ -95,7 +85,7 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
               <Ionicons
                 name={reveal ? 'eye-off-outline' : 'eye-outline'}
                 size={20}
-                color={colors.muted}
+                color={colors.subtle}
               />
             </Pressable>
           ) : null}
@@ -120,31 +110,30 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
   }
 )
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   wrap: { gap: 6 },
-  label: { color: colors.muted, fontSize: 13, fontWeight: '500', marginLeft: 2 },
+  label: { color: c.muted, fontSize: 13, fontWeight: '500', marginLeft: 4 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   labelInRow: { flexShrink: 1 },
   box: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 50,
+    minHeight: 48,
     borderRadius: radius.md,
     borderWidth: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: c.control,
     paddingHorizontal: spacing.md
   },
-  boxFocused: { backgroundColor: colors.elevated },
   icon: { marginRight: spacing.sm },
   input: {
     flex: 1,
-    color: colors.fg,
+    color: c.fg,
     fontSize: 16,
-    paddingVertical: 12
+    paddingVertical: 11
   },
   mono: { fontFamily: font.mono, letterSpacing: 0.5 },
   eye: { paddingLeft: spacing.sm, paddingVertical: spacing.xs },
-  hint: { color: colors.subtle, fontSize: 12.5, lineHeight: 17, marginLeft: 2 },
-  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 2 },
-  error: { color: colors.danger, fontSize: 13, flexShrink: 1 }
-})
+  hint: { color: c.subtle, fontSize: 13, lineHeight: 18, marginLeft: 4 },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 4 },
+  error: { color: c.danger, fontSize: 13, flexShrink: 1 }
+}))

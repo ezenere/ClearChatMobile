@@ -2,7 +2,7 @@
 // coleção (criar/editar: ícone, nome, descrição — a categoria não muda) e o contador de caracteres.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import { MEMORY_CATEGORY_LABELS, type MemoryCategory, type MemoryCollection } from '@shared/memory'
 import { counter, MEMORY_LIMITS } from '@vendor/renderer/memory'
 import { describeError } from '@/account/errors'
@@ -11,7 +11,7 @@ import { settings } from './react'
 import { IconPicker } from './ui'
 import { Button } from '@/ui/Button'
 import type { IconName } from '@/ui/Button'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 export const CATEGORY_ICON: Record<MemoryCategory, IconName> = {
   profile: 'person-outline',
@@ -28,15 +28,19 @@ export function CollectionIcon({
   collection: Pick<MemoryCollection, 'icon' | 'category'>
   size?: number
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   if (collection.icon) return <ChatAvatar icon={collection.icon} size={size} />
   return (
     <View style={[st.catIcon, { width: size, height: size, borderRadius: size * 0.3 }]}>
-      <Ionicons name={CATEGORY_ICON[collection.category]} size={size * 0.5} color={colors.muted} />
+      <Ionicons name={CATEGORY_ICON[collection.category]} size={size * 0.5} color={colors.subtle} />
     </View>
   )
 }
 
 export function Counter({ text, max }: { text: string; max: number }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const c = counter(text, max)
   return (
     <Text
@@ -59,6 +63,8 @@ export function CollectionForm({
   collection?: MemoryCollection
   onDone: (saved: MemoryCollection | null) => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [name, setName] = useState(collection?.name ?? '')
   const [description, setDescription] = useState(collection?.description ?? '')
   const [icon, setIcon] = useState<string | null>(collection?.icon ?? null)
@@ -93,6 +99,8 @@ export function CollectionForm({
           autoFocus={!collection}
           placeholder={`Nome — ex.: ${category === 'areas' ? 'Projeto TCC' : category === 'people' ? 'Família' : 'Pessoal'}`}
           placeholderTextColor={colors.faint}
+          selectionColor={colors.accentStrong}
+          cursorColor={colors.accentStrong}
           maxLength={MEMORY_LIMITS.collectionName}
           style={[st.input, { flex: 1 }]}
         />
@@ -113,6 +121,8 @@ export function CollectionForm({
         onChangeText={setDescription}
         placeholder="Descrição — vai no índice para o modelo saber o que há aqui"
         placeholderTextColor={colors.faint}
+        selectionColor={colors.accentStrong}
+        cursorColor={colors.accentStrong}
         maxLength={MEMORY_LIMITS.collectionDescription}
         multiline
         style={st.input}
@@ -142,34 +152,31 @@ export function CollectionForm({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // ícone da categoria: tile neutro (= o tile de ícone das linhas)
   catIcon: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.border
+    backgroundColor: c.hover
   },
-  counter: { color: colors.faint, fontSize: 11, fontVariant: ['tabular-nums'] },
+  counter: { color: c.faint, fontSize: 12, fontVariant: ['tabular-nums'] },
+  // formulário da coleção: um cartão (`surface`, sem borda) com os campos em `hover`, sem borda
   form: {
-    gap: spacing.sm,
-    padding: spacing.md,
+    gap: spacing.md,
+    padding: spacing.lg,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface
+    backgroundColor: c.surface
   },
   formRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: {
-    color: colors.fg,
-    fontSize: 14.5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    color: c.fg,
+    fontSize: 16,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.bg
+    backgroundColor: c.hover
   },
-  cat: { color: colors.subtle, fontSize: 12 },
-  error: { color: colors.danger, fontSize: 13 }
-})
+  cat: { color: c.subtle, fontSize: 13 },
+  error: { color: c.danger, fontSize: 13 }
+}))

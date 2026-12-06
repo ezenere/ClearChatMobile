@@ -33,9 +33,9 @@ import type { ChatConfig } from '@shared/types'
 import { phoneToolDefinition } from '@/agent/request'
 import { toolLabel } from '@/agent/toolLabels'
 import { InheritChip, RevertPanel } from '@/chat/InheritMark'
-import { Card, Divider, ToggleRow } from '@/ui/Card'
+import { Card, ToggleRow } from '@/ui/Card'
 import { Sheet } from '@/ui/Sheet'
-import { colors, font, radius, spacing } from '@/ui/theme'
+import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { compactStatusText, type CompactCfg } from './compactUi'
 import {
   nativeToolState,
@@ -44,6 +44,7 @@ import {
   type ToolSearchModeView
 } from './toolSearchUi'
 import { Chip } from '@/ui/Help'
+import { Group, GroupDivider, GroupRow } from './config/common'
 import { FieldLabel } from './ui'
 
 export type { CompactCfg, ToolSearchModeView }
@@ -76,6 +77,8 @@ export function CompactToolsCard({
   wrap?: (row: ReactNode) => ReactNode
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [info, setInfo] = useState(false)
   const on = compactToolsOn(cfg)
   const native = on && isNativeMode(view?.mode)
@@ -102,7 +105,8 @@ export function CompactToolsCard({
   return (
     <>
       <Card padded={false} testID={`${testID}-card`}>
-        <View style={st.pad}>{wrap ? wrap(row) : row}</View>
+        <GroupRow>{wrap ? wrap(row) : row}</GroupRow>
+        <GroupDivider />
         <Pressable
           onPress={() => setInfo(true)}
           style={({ pressed }) => [st.infoRow, pressed && { backgroundColor: colors.hover }]}
@@ -114,11 +118,13 @@ export function CompactToolsCard({
           }
           testID={`${testID}-info`}
         >
-          <Ionicons name="code-slash-outline" size={17} color={colors.accentStrong} />
+          <View style={st.tile}>
+            <Ionicons name="code-slash-outline" size={18} color={colors.subtle} />
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={st.infoTitle}>O que vai junto</Text>
           </View>
-          <Ionicons name="chevron-forward" size={17} color={colors.subtle} />
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </Pressable>
       </Card>
       <CompactToolsSheet
@@ -148,6 +154,8 @@ function CompactModeDetails({
   status: string
   testID: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const line = view ? toolSearchLine(view) : null
   return (
     <View style={st.details}>
@@ -169,7 +177,12 @@ function CompactModeDetails({
           ) : null}
           {line.notice ? (
             <View style={st.notice} testID={`${testID}-local-notice`}>
-              <Ionicons name="information-circle-outline" size={15} color={colors.warning} />
+              <Ionicons
+                name="information-circle-outline"
+                size={18}
+                color={colors.warning}
+                style={st.noticeIcon}
+              />
               <Text style={st.noticeText}>{line.notice}</Text>
             </View>
           ) : null}
@@ -204,6 +217,7 @@ export function CompactToolsSheet({
   /** Prefixo dos testIDs do modo (`-mode`, `-status`, `-reason`, `-local-notice`). */
   modeTestID?: string
 }) {
+  const st = useStyles()
   const details = <CompactModeDetails view={view} status={status} testID={modeTestID} />
   if (view && isNativeMode(view.mode)) {
     return (
@@ -282,6 +296,7 @@ export function CompactToolsSheet({
 }
 
 function Code({ children, testID }: { children: string; testID?: string }) {
+  const st = useStyles()
   return (
     <View style={st.code}>
       <Text style={st.codeText} selectable testID={testID}>
@@ -321,6 +336,8 @@ export function ToolSendLine({
   view?: ToolSearchModeView | null
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   const [mark, setMark] = useState(false)
   const id = testID ?? `tool-send-${name}`
@@ -412,6 +429,7 @@ export function OtherToolsGroup({
   view?: ToolSearchModeView | null
   testID?: string
 }) {
+  const st = useStyles()
   if (!compactToolsOn(cfg)) return null
   const names = [...MEMORY_TOOL_NAMES, ...SKILL_TOOL_NAMES]
   return (
@@ -422,12 +440,11 @@ export function OtherToolsGroup({
       >
         Memória e skills — como vão
       </FieldLabel>
-      <Card padded={false} testID={testID}>
-        {names.map((t, i) => {
+      <Group testID={testID}>
+        {names.map((t) => {
           const skill = SKILL_TOOL_NAMES.includes(t)
           return (
-            <View key={t} style={st.otherRow}>
-              {i ? <Divider /> : null}
+            <View key={t}>
               <View style={[st.otherHead, skill && { opacity: 0.55 }]}>
                 <Text style={st.otherTitle} numberOfLines={1}>
                   {TOOL_LABELS[t]}
@@ -446,7 +463,7 @@ export function OtherToolsGroup({
             </View>
           )
         })}
-      </Card>
+      </Group>
     </>
   )
 }
@@ -471,6 +488,7 @@ export function ToolDefinitionSheet({
   visible: boolean
   onClose: () => void
 }) {
+  const st = useStyles()
   const compact = sendsCompact(name, cfg)
   const native = cfg.nativeTools !== false
   if (view && isNativeMode(view.mode) && isCompactable(name))
@@ -547,6 +565,7 @@ function NativeToolDefinitionSheet({
   visible: boolean
   onClose: () => void
 }) {
+  const st = useStyles()
   // o estado DESTA request (uma adiada já usada no histórico sem a busca vai carregada)
   const { deferred, forced, item } = nativeToolState(view, name, fullDef, configDeferred)
   const who = view.mode === 'native-anthropic' ? 'da Anthropic' : 'do OpenRouter'
@@ -592,77 +611,79 @@ function NativeToolDefinitionSheet({
   )
 }
 
-const st = StyleSheet.create({
-  pad: { paddingHorizontal: spacing.lg, paddingTop: 2, paddingBottom: 10, gap: 4 },
-
+const useStyles = makeStyles((c) => ({
   details: {
     gap: 10,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+    borderBottomColor: c.borderStrong
   },
+  // aviso da versão local: alerta sem borda (= Banner warning)
   notice: {
     flexDirection: 'row',
-    gap: 6,
+    gap: spacing.md,
     alignItems: 'flex-start',
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(245, 181, 68, 0.32)',
-    backgroundColor: colors.warningSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 6
+    backgroundColor: c.warningSoft,
+    paddingHorizontal: 14,
+    paddingVertical: spacing.md
   },
-  noticeText: { flex: 1, color: colors.warning, fontSize: 12.5, lineHeight: 17 },
+  noticeIcon: { marginTop: 1 },
+  noticeText: { flex: 1, color: c.fg, fontSize: 14, lineHeight: 20 },
+  // "O que vai junto": linha de grupo com tile de ícone neutro (= ListItem)
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 11,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border
+    paddingVertical: spacing.md,
+    minHeight: 56
   },
-  infoTitle: { color: colors.fg, fontSize: 14.5 },
+  tile: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  infoTitle: { color: c.fg, fontSize: 16 },
 
   sheetBody: { paddingHorizontal: 8, gap: 10, paddingBottom: 8 },
-  p: { color: colors.muted, fontSize: 13.5, lineHeight: 19 },
-  strong: { color: colors.fg, fontWeight: '600' },
-  codeLabel: { color: colors.subtle, fontSize: 12, fontWeight: '600', marginTop: 4 },
-  code: {
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.codeBg
-  },
+  p: { color: c.muted, fontSize: 14, lineHeight: 20 },
+  strong: { color: c.fg, fontWeight: '600' },
+  codeLabel: { color: c.subtle, fontSize: 13, fontWeight: '500', marginTop: 4 },
+  // bloco de código na folha: sem borda; `hover` aparece sobre `elevated` nos dois esquemas
+  code: { borderRadius: radius.md, backgroundColor: c.hover },
   codeText: {
-    color: '#d4d4dc',
+    color: c.fg,
     fontFamily: font.mono,
-    fontSize: 11.5,
-    lineHeight: 17,
-    padding: 10
+    fontSize: 12.5,
+    lineHeight: 18,
+    padding: spacing.md
   },
-  otherRow: { paddingHorizontal: spacing.lg },
   otherHead: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: spacing.sm,
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 4
   },
-  otherTitle: { color: colors.fg, fontSize: 14.5, flexShrink: 1 },
-  otherName: { color: colors.faint, fontSize: 11.5, fontFamily: font.mono },
+  otherTitle: { color: c.fg, fontSize: 16, flexShrink: 1 },
+  otherName: { color: c.faint, fontSize: 12, fontFamily: font.mono },
   lineWrap: { gap: 6, paddingBottom: 8, marginTop: -2 },
   line: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 24 },
+  // "compacta"/"completa": chip em pílula, sem borda
   chip: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    borderWidth: 1
+    height: 24,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: radius.pill
   },
-  chipCompact: { borderColor: colors.borderStrong },
-  chipFull: { borderColor: colors.accentBorder, backgroundColor: colors.accentSoft },
-  chipText: { color: colors.subtle, fontSize: 11.5, fontWeight: '500' },
-  chipTextFull: { color: colors.accentStrong },
+  chipCompact: { backgroundColor: c.hover },
+  chipFull: { backgroundColor: c.accentSoft },
+  chipText: { color: c.muted, fontSize: 12, fontWeight: '500' },
+  chipTextFull: { color: c.accentStrong },
   defBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
-  defText: { color: colors.subtle, fontSize: 12 }
-})
+  defText: { color: c.subtle, fontSize: 13 }
+}))

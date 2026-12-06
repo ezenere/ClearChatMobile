@@ -2,14 +2,14 @@
 // renomear/apagar.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import type { SyncStatus } from '@/data/engine'
 import type { ChatState } from '@/data/types'
 import { Button } from '@/ui/Button'
 import { Dialog } from '@/ui/Dialog'
 import { TextField } from '@/ui/TextField'
 import type { IconName } from '@/ui/Button'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, useTheme } from '@/ui/theme'
 
 /** Ícones lucide curados das personas (desktop: presetIcons.ts) → Ionicons. */
 export const PRESET_ICONS: Record<string, IconName> = {
@@ -40,6 +40,8 @@ export const PRESET_ICONS: Record<string, IconName> = {
 }
 
 export function ChatAvatar({ icon, size = 40 }: { icon?: string | null; size?: number }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const ion = icon ? PRESET_ICONS[icon] : undefined
   const emoji = icon && !ion && icon.length <= 4 ? icon : null
   return (
@@ -68,6 +70,8 @@ export function HostBadge({
   /** Id deste aparelho: o host sou eu → "neste celular". */
   selfId?: string | null
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const h = state?.host
   if (!h) return null
   const self = !!selfId && h.device_id === selfId
@@ -106,7 +110,10 @@ export function syncLabel(s: SyncStatus): { text: string; tone: 'ok' | 'busy' | 
   return { text: s.live ? 'Ao vivo' : 'Atualizado', tone: 'ok' }
 }
 
+/** Selo do sync (Chip: pílula de 24 no fundo suave do tom, 12/500, sem borda). */
 export function SyncIndicator({ status, onPress }: { status: SyncStatus; onPress?: () => void }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const { text, tone } = syncLabel(status)
   const color =
     tone === 'ok'
@@ -116,11 +123,22 @@ export function SyncIndicator({ status, onPress }: { status: SyncStatus; onPress
         : tone === 'warn'
           ? colors.warning
           : colors.danger
+  const bg =
+    tone === 'ok'
+      ? colors.hover
+      : tone === 'busy'
+        ? colors.accentSoft
+        : tone === 'warn'
+          ? colors.warningSoft
+          : colors.dangerSoft
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={6}
-      style={st.sync}
+      hitSlop={8}
+      style={({ pressed }) => [
+        st.sync,
+        { backgroundColor: pressed && tone === 'ok' ? colors.active : bg }
+      ]}
       testID="sync-indicator"
       accessibilityLabel={`Sincronização: ${text}`}
     >
@@ -213,6 +231,8 @@ export function ChatActionsSheet({
   /** Chat "Só neste aparelho" (§23.8): oferece salvar online. */
   onSaveOnline?: () => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const item = (
     icon: IconName,
     label: string,
@@ -225,7 +245,7 @@ export function ChatActionsSheet({
       onPress={onPress}
       style={({ pressed }) => [st.action, pressed && { backgroundColor: colors.hover }]}
     >
-      <Ionicons name={icon} size={19} color={danger ? colors.danger : colors.muted} />
+      <Ionicons name={icon} size={20} color={danger ? colors.danger : colors.subtle} />
       <Text style={[st.actionText, danger && { color: colors.danger }]}>{label}</Text>
     </Pressable>
   )
@@ -262,30 +282,28 @@ export function ChatActionsSheet({
   )
 }
 
-const st = StyleSheet.create({
-  avatar: { backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  host: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
+const useStyles = makeStyles((c) => ({
+  avatar: { backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  host: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  hostText: { color: colors.subtle, fontSize: 11.5, flexShrink: 1 },
+  hostText: { color: c.subtle, fontSize: 13, flexShrink: 1 },
   sync: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    height: 24,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.border
+    borderRadius: radius.pill
   },
-  syncText: { fontSize: 12, fontWeight: '600' },
+  syncText: { fontSize: 12, fontWeight: '500' },
+  // linha de ação no diálogo: 48, raio 12, pressionado `hover`
   action: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingHorizontal: 8,
-    paddingVertical: 13,
-    borderRadius: 10
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: radius.md
   },
-  actionText: { color: colors.fg, fontSize: 15.5 }
-})
+  actionText: { color: c.fg, fontSize: 16 }
+}))

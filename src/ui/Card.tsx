@@ -1,19 +1,24 @@
-// Cartões, linhas de lista, banner de aviso, interruptor, carregando e a marca.
+// Cartões (grupos), linhas de lista, banner de aviso, interruptor, carregando, selo e a marca.
+// Visual: DESIGN.md §5 — grupos `surface` raio 16 sem borda, linhas de 52+, tiles de ícone neutros,
+// alertas sem borda.
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { Image } from 'expo-image'
 import type { ReactNode } from 'react'
 import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   View,
   type StyleProp,
   type ViewStyle
 } from 'react-native'
+import LOGO from '../../assets/images/logo.png'
 import type { IconName } from './Button'
 import { HelpButton } from './Help'
-import { colors, radius, spacing, toneColors, type Tone } from './theme'
+import { useSurface } from './surface'
+import { Switch } from './Switch'
+import { makeStyles, radius, spacing, toneColors, useTheme, type Tone } from './theme'
 
 export function Card({
   children,
@@ -26,24 +31,33 @@ export function Card({
   padded?: boolean
   testID?: string
 }) {
+  const styles = useStyles()
+  const onSheet = useSurface() === 'sheet'
   return (
-    <View testID={testID} style={[styles.card, padded && styles.cardPad, style]}>
+    <View
+      testID={testID}
+      style={[styles.card, onSheet && styles.cardOnSheet, padded && styles.cardPad, style]}
+    >
       {children}
     </View>
   )
 }
 
+/** Rótulo de seção acima de um grupo: 13/500 `subtle`, caixa normal. */
 export function SectionLabel({ children }: { children: string }) {
+  const styles = useStyles()
   return <Text style={styles.section}>{children}</Text>
 }
 
+/** Separador recuado entre linhas de um grupo (alinhado ao texto da linha com tile de ícone). */
 export function Divider() {
+  const styles = useStyles()
   return <View style={styles.divider} />
 }
 
 export function ListItem({
   icon,
-  iconColor = colors.accentStrong,
+  iconColor,
   title,
   subtitle,
   right,
@@ -53,6 +67,7 @@ export function ListItem({
   danger
 }: {
   icon?: IconName
+  /** Cor do ícone (padrão: `subtle`, o tile é neutro). */
   iconColor?: string
   title: string
   subtitle?: string | null
@@ -62,11 +77,17 @@ export function ListItem({
   testID?: string
   danger?: boolean
 }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   const content = (
     <>
       {icon ? (
         <View style={[styles.itemIcon, danger && { backgroundColor: colors.dangerSoft }]}>
-          <Ionicons name={icon} size={18} color={danger ? colors.danger : iconColor} />
+          <Ionicons
+            name={icon}
+            size={18}
+            color={danger ? colors.danger : (iconColor ?? colors.subtle)}
+          />
         </View>
       ) : null}
       <View style={styles.itemText}>
@@ -80,7 +101,7 @@ export function ListItem({
         ) : null}
       </View>
       {right}
-      {chevron ? <Ionicons name="chevron-forward" size={18} color={colors.subtle} /> : null}
+      {chevron ? <Ionicons name="chevron-forward" size={18} color={colors.faint} /> : null}
     </>
   )
   if (!onPress)
@@ -101,6 +122,12 @@ export function ListItem({
     </Pressable>
   )
 }
+
+/** Texto puro (também "a {x} b", que vira array de strings/números): vai dentro de um <Text>. */
+const isTextLike = (n: ReactNode): boolean =>
+  typeof n === 'string' ||
+  typeof n === 'number' ||
+  (Array.isArray(n) && n.every((x) => typeof x === 'string' || typeof x === 'number'))
 
 const TONE_ICON: Record<Tone, IconName> = {
   info: 'information-circle',
@@ -124,19 +151,21 @@ export function Banner({
   action?: ReactNode
   testID?: string
 }) {
-  const c = toneColors[tone]
+  const styles = useStyles()
+  const { colors } = useTheme()
+  const c = toneColors(colors)[tone]
   return (
     <View
       testID={testID}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.banner, { backgroundColor: c.bg, borderColor: c.border }]}
+      style={[styles.banner, { backgroundColor: c.bg }]}
     >
-      <Ionicons name={TONE_ICON[tone]} size={19} color={c.fg} style={styles.bannerIcon} />
+      <Ionicons name={TONE_ICON[tone]} size={18} color={c.fg} style={styles.bannerIcon} />
       <View style={styles.bannerBody}>
         {title ? <Text style={[styles.bannerTitle, { color: c.fg }]}>{title}</Text> : null}
         {children ? (
-          typeof children === 'string' ? (
+          isTextLike(children) ? (
             <Text style={styles.bannerText}>{children}</Text>
           ) : (
             children
@@ -151,7 +180,7 @@ export function Banner({
           accessibilityRole="button"
           accessibilityLabel="Fechar aviso"
         >
-          <Ionicons name="close" size={18} color={colors.muted} />
+          <Ionicons name="close" size={18} color={colors.subtle} />
         </Pressable>
       ) : null}
     </View>
@@ -183,6 +212,7 @@ export function ToggleRow({
   chips?: ReactNode
   testID?: string
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       testID={testID}
@@ -208,22 +238,19 @@ export function ToggleRow({
         )}
         {subtitle ? <Text style={styles.itemSub}>{subtitle}</Text> : null}
       </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        trackColor={{ false: colors.active, true: colors.accent }}
-        thumbColor={value ? '#ffffff' : colors.muted}
-        importantForAccessibility="no-hide-descendants"
-      />
+      <View importantForAccessibility="no-hide-descendants">
+        <Switch value={value} disabled={disabled} />
+      </View>
     </Pressable>
   )
 }
 
 export function Spinner({ label, testID }: { label?: string; testID?: string }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   return (
     <View testID={testID} style={styles.spinner} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={colors.accentStrong} />
+      <ActivityIndicator color={colors.subtle} />
       {label ? <Text style={styles.spinnerText}>{label}</Text> : null}
     </View>
   )
@@ -238,6 +265,8 @@ export function StatusPill({
   label: string
   testID?: string
 }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   const fg =
     tone === 'success'
       ? colors.success
@@ -256,89 +285,79 @@ export function StatusPill({
   )
 }
 
-/** Marca do app: bolha de conversa sobre o roxo do ícone. */
+/** Marca do app: o ícone (balão sobre o vidro com o feixe de prisma), o mesmo do desktop. */
 export function Logo({ size = 56 }: { size?: number }) {
   return (
-    <View
-      style={[styles.logo, { width: size, height: size, borderRadius: size * 0.28 }]}
+    <Image
+      source={LOGO}
+      style={{ width: size, height: size, borderRadius: size * 0.28 }}
       accessibilityLabel="ClearChat"
-    >
-      <Ionicons name="chatbubbles" size={size * 0.52} color="#ffffff" />
-    </View>
+      contentFit="cover"
+    />
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: c.surface,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
     overflow: 'hidden'
   },
+  // dentro de folha de baixo/diálogo (`elevated`): o grupo é um tom acima da folha
+  cardOnSheet: { backgroundColor: c.hover },
   cardPad: { padding: spacing.lg, gap: spacing.md },
   section: {
-    color: colors.subtle,
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    color: c.subtle,
+    fontSize: 13,
+    fontWeight: '500',
     marginLeft: 4,
     marginBottom: -spacing.sm
   },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 60 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: c.borderStrong, marginLeft: 60 },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 14,
-    minHeight: 60
+    paddingVertical: spacing.md,
+    minHeight: 56
   },
   itemIcon: {
     width: 32,
     height: 32,
-    borderRadius: 9,
-    backgroundColor: colors.accentSoft,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
     alignItems: 'center',
     justifyContent: 'center'
   },
   itemText: { flex: 1, gap: 2 },
   titleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  itemTitle: { color: colors.fg, fontSize: 15.5, fontWeight: '500' },
-  itemSub: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  itemTitle: { color: c.fg, fontSize: 16 },
+  itemSub: { color: c.subtle, fontSize: 14, lineHeight: 19 },
   banner: {
     flexDirection: 'row',
     gap: spacing.md,
-    padding: spacing.md,
-    paddingRight: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1
+    paddingVertical: spacing.md,
+    paddingHorizontal: 14,
+    borderRadius: radius.md
   },
   bannerIcon: { marginTop: 1 },
   bannerBody: { flex: 1, gap: 4 },
-  bannerTitle: { fontSize: 14.5, fontWeight: '600' },
-  bannerText: { color: colors.fg, fontSize: 14, lineHeight: 20, opacity: 0.92 },
+  bannerTitle: { fontSize: 15, fontWeight: '600' },
+  bannerText: { color: c.fg, fontSize: 14, lineHeight: 20 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 6 },
-  toggleTitle: { color: colors.fg, fontSize: 15, fontWeight: '500' },
+  toggleTitle: { color: c.fg, fontSize: 16 },
   spinner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  spinnerText: { color: colors.muted, fontSize: 13.5 },
+  spinnerText: { color: c.muted, fontSize: 14 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    height: 28,
     paddingHorizontal: 10,
-    paddingVertical: 5,
     borderRadius: radius.pill,
-    backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.border
+    backgroundColor: c.hover
   },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  pillText: { fontSize: 12.5, fontWeight: '600' },
-  logo: {
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center'
-  }
-})
+  pillText: { fontSize: 13, fontWeight: '500' }
+}))

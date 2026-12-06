@@ -58,9 +58,10 @@ import { callReadiness } from '@/voice/call'
 import { readVoiceSettings } from '@/voice/endpoints'
 import { useCallView, useChatVoice, voice } from '@/voice/react'
 import { BottomInset } from '@/ui/BottomBar'
+import { IconButton } from '@/ui/Button'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors, radius } from '@/ui/theme'
+import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 interface SendingItem {
   key: string
@@ -74,6 +75,9 @@ export default function ChatScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const toast = useToast()
+  const st = useStyles()
+  const theme = useTheme()
+  const { colors } = theme
   const { loaded: cached, state } = useChat(id)
   // notificações (§22.7): com o chat aberto na tela, os avisos dele não aparecem (e os já
   // mostrados somem)
@@ -294,6 +298,8 @@ export default function ChatScreen() {
         : null,
     [view, now, onSelectBranch, onOpenSession, chatTitleOf, rowLive, remoteOn, openPath]
   )
+  // a lista redesenha as células na troca de tema (DESIGN §2.1)
+  const listExtra = useMemo(() => ({ ctx, theme: theme.version }), [ctx, theme.version])
 
   const draft = live?.drafts[sid] ?? null
   const clock = live?.reasoningClocks[sid]
@@ -471,12 +477,14 @@ export default function ChatScreen() {
     router.replace({ pathname: '/live/[id]', params: { id } })
   }, [nowLive, id, router, toast])
 
+  // título 17/600 sozinho; 16/600 com o subtítulo/estado embaixo (DESIGN §4)
+  const hasSub = local || !!state?.host || (!!view && view.session.depth > 0)
   const header = (
-    <View style={[st.header, { paddingTop: insets.top + 4 }]}>
+    <View style={st.header}>
       <Pressable
         onPress={() => router.back()}
-        hitSlop={10}
-        style={st.iconBtn}
+        hitSlop={8}
+        style={({ pressed }) => [st.back, pressed && { backgroundColor: colors.hover }]}
         accessibilityLabel="Voltar"
         testID="header-back"
       >
@@ -487,15 +495,15 @@ export default function ChatScreen() {
         onPress={() => loaded && setRenaming(true)}
         testID="chat-title"
       >
-        <Text style={st.title} numberOfLines={1}>
+        <Text style={[st.title, hasSub && st.titleWithSub]} numberOfLines={1}>
           {title}
         </Text>
         {local ? (
           <View style={st.badgeRow} testID="host-badge-local">
             {state?.pinned ? (
-              <Ionicons name="lock-closed" size={10} color={colors.subtle} testID="host-pinned" />
+              <Ionicons name="lock-closed" size={12} color={colors.subtle} testID="host-pinned" />
             ) : null}
-            <Ionicons name="phone-portrait-outline" size={11} color={colors.accentStrong} />
+            <Ionicons name="phone-portrait-outline" size={13} color={colors.accentStrong} />
             <Text style={st.localBadge} numberOfLines={1}>
               {localOnlyChat ? 'Só neste aparelho' : 'Executando neste celular'}
               {busy ? ' · rodando' : ''}
@@ -504,7 +512,7 @@ export default function ChatScreen() {
         ) : state?.host ? (
           <View style={st.badgeRow}>
             {state.pinned ? (
-              <Ionicons name="lock-closed" size={10} color={colors.subtle} testID="host-pinned" />
+              <Ionicons name="lock-closed" size={12} color={colors.subtle} testID="host-pinned" />
             ) : null}
             <HostBadge state={state} selfId={host.deviceId} />
           </View>
@@ -515,17 +523,15 @@ export default function ChatScreen() {
         ) : null}
       </Pressable>
       {remoteOn ? (
-        <Pressable
+        <IconButton
+          icon="folder-open-outline"
+          label="Arquivos do host"
           onPress={() => router.push({ pathname: '/files/[chat]', params: { chat: id, path: '' } })}
-          hitSlop={10}
-          style={st.iconBtn}
-          accessibilityLabel="Arquivos do host"
           testID="chat-files"
-        >
-          <Ionicons name="folder-open-outline" size={20} color={colors.muted} />
-        </Pressable>
+        />
       ) : null}
       {local && loaded ? (
+        // = IconButton (40 redondo, ícone 22), com a dica acessível e o "ligando…"
         <Pressable
           onPress={() =>
             callHere
@@ -536,57 +542,63 @@ export default function ChatScreen() {
                 : void startCall()
           }
           disabled={calling}
-          hitSlop={10}
-          style={st.iconBtn}
+          hitSlop={6}
+          style={({ pressed }) => [st.iconBtn, pressed && { backgroundColor: colors.hover }]}
           accessibilityLabel={callHere ? 'Desligar a chamada de voz' : 'Chamada de voz'}
           accessibilityHint={chatVoice.call.text ?? chatVoice.call.note ?? undefined}
           testID="chat-call"
         >
           {calling ? (
-            <ActivityIndicator size={16} color={colors.accentStrong} />
+            <ActivityIndicator size={18} color={colors.subtle} />
           ) : (
             <Ionicons
               name={callHere ? 'call' : 'call-outline'}
-              size={20}
-              color={callHere ? colors.success : chatVoice.call.text ? colors.faint : colors.muted}
+              size={22}
+              color={callHere ? colors.success : chatVoice.call.text ? colors.faint : colors.fg}
               style={!callHere && chatVoice.call.text ? { opacity: 0.6 } : undefined}
             />
           )}
         </Pressable>
       ) : null}
-      <Pressable
+      <IconButton
+        icon="ellipsis-vertical"
+        label="Ações do chat"
         onPress={() => loaded && setMenu(true)}
-        hitSlop={10}
-        style={st.iconBtn}
-        accessibilityLabel="Ações do chat"
         testID="chat-menu"
-      >
-        <Ionicons name="ellipsis-vertical" size={20} color={colors.muted} />
-      </Pressable>
+      />
     </View>
   )
 
   if (loaded === undefined)
     return (
-      <View style={st.root}>
+      <View style={[st.root, { paddingTop: insets.top }]}>
         {header}
-        <View style={st.center}>
-          <ActivityIndicator color={colors.accentStrong} />
+        <View style={st.sheet}>
+          <View style={st.center}>
+            <ActivityIndicator color={colors.subtle} />
+          </View>
         </View>
       </View>
     )
 
   if (loaded === null)
     return (
-      <View style={st.root} testID="chat-gone">
+      <View style={[st.root, { paddingTop: insets.top }]} testID="chat-gone">
         {header}
-        <View style={st.center}>
-          <Ionicons name="trash-outline" size={28} color={colors.subtle} />
-          <Text style={st.goneTitle}>Este chat foi apagado</Text>
-          <Text style={st.goneText}>Ele não existe mais neste aparelho nem no servidor.</Text>
-          <Pressable onPress={() => router.back()} style={st.goneBtn}>
-            <Text style={{ color: colors.accentStrong, fontSize: 15 }}>Voltar para os chats</Text>
-          </Pressable>
+        <View style={st.sheet}>
+          <View style={st.center}>
+            <View style={st.goneTile}>
+              <Ionicons name="trash-outline" size={26} color={colors.subtle} />
+            </View>
+            <Text style={st.goneTitle}>Este chat foi apagado</Text>
+            <Text style={st.goneText}>Ele não existe mais neste aparelho nem no servidor.</Text>
+            <Pressable
+              onPress={() => router.back()}
+              style={({ pressed }) => [st.goneBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={st.link}>Voltar para os chats</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     )
@@ -595,240 +607,252 @@ export default function ChatScreen() {
   const queue = live?.queues[sid] ?? []
 
   return (
-    <View style={st.root} testID="screen-chat">
+    <View style={[st.root, { paddingTop: insets.top }]} testID="screen-chat">
       {header}
-      {sessions.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={st.tabs}
-          contentContainerStyle={st.tabsIn}
-        >
-          {sessions.map((s) => {
-            const active = s.id === view?.session.id
-            const sBusy = BUSY_STATUS.has(liveStatus(s, live, windowOpen))
-            return (
-              <Pressable
-                key={s.id}
-                testID={`session-tab-${s.depth === 0 ? 'main' : s.id}`}
-                onPress={() => onOpenSession(s.id)}
-                style={[st.tab, active && st.tabOn]}
-              >
-                {sBusy ? (
-                  <ActivityIndicator size={10} color={colors.accentStrong} />
-                ) : (
-                  <Ionicons
-                    name={s.depth === 0 ? 'chatbubble-outline' : 'git-network-outline'}
-                    size={13}
-                    color={active ? colors.fg : colors.subtle}
-                  />
-                )}
-                <Text style={[st.tabText, active && { color: colors.fg }]} numberOfLines={1}>
-                  {sessionLabel(s)}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
-      ) : null}
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        {view && ctx ? (
-          <RowCtx.Provider value={ctx}>
-            <FlashList
-              key={view.session.id}
-              ref={list}
-              data={rows}
-              keyExtractor={(r) => r.key}
-              getItemType={(r) => r.type}
-              extraData={ctx}
-              initialScrollIndex={rows.length ? rows.length - 1 : undefined}
-              maintainVisibleContentPosition={{
-                startRenderingFromBottom: true,
-                autoscrollToBottomThreshold: 0.2
-              }}
-              contentContainerStyle={{ paddingTop: 8, paddingBottom: 16 }}
-              onScroll={(e) => {
-                const n = e.nativeEvent
-                const bottom =
-                  n.contentSize.height - n.contentOffset.y - n.layoutMeasurement.height < 80
-                if (bottom !== atBottom) setAtBottom(bottom)
-                if (bottom) stick.current = true
-              }}
-              scrollEventThrottle={100}
-              onScrollBeginDrag={unstick}
-              onContentSizeChange={followEnd}
-              ListEmptyComponent={
-                <View style={st.center}>
-                  <Text style={st.goneText}>Nenhuma mensagem nesta sessão.</Text>
-                </View>
-              }
-              renderItem={({ item }) => (
-                <MessageRow row={item} onToggleOld={() => setShowOld((v) => !v)} />
-              )}
-            />
-          </RowCtx.Provider>
-        ) : (
-          <View style={st.center}>
-            <Text style={st.goneText}>Nenhuma mensagem ainda.</Text>
-          </View>
-        )}
-        {!atBottom ? (
-          <Pressable
-            style={st.toBottom}
-            onPress={toEnd}
-            accessibilityLabel="Ir para o fim"
-            testID="scroll-to-bottom"
+      <View style={st.sheet}>
+        {sessions.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={st.tabs}
+            contentContainerStyle={st.tabsIn}
           >
-            <Ionicons name="arrow-down" size={18} color={colors.muted} />
-          </Pressable>
-        ) : null}
-        <View style={st.footer}>
-          {view?.localOverride ? (
-            <View style={st.footRow} testID="local-version-note">
-              <Ionicons name="git-branch-outline" size={14} color={colors.accentStrong} />
-              <Text style={st.footText} numberOfLines={2}>
-                Vendo outra versão só neste aparelho.
-              </Text>
-              <Pressable onPress={() => setLocalSel(null)} hitSlop={8}>
-                <Text style={st.footLink}>Voltar à atual</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          {selfDiverged ? (
-            <DivergencePanel
-              chatId={id}
-              state={state}
-              showOnline={showOnline}
-              onShowOnline={setShowOnline}
-              onDetails={setDivDetails}
-            />
-          ) : !active ? (
-            <HostStateBanner
-              chatId={id}
-              mode={mode}
-              state={state}
-              localTools={localWarn}
-              onTakeover={() => setTakeover(true)}
-            />
-          ) : null}
-          {local && !connected ? (
-            <Strip icon="cloud-offline-outline" tone="accent" testID="strip-local-offline">
-              {busy
-                ? 'Sem conexão: o turno termina neste celular e sobe quando a conexão voltar.'
-                : 'Sem conexão com o servidor: o que rodou aqui sobe quando a conexão voltar; novos turnos esperam a conexão.'}
-            </Strip>
-          ) : null}
-          {remoteOn && handover ? (
-            <Strip icon="swap-horizontal-outline" tone="accent" testID="strip-handover">
-              {handover.to_name} vai assumir este chat{' '}
-              {handover.mode === 'force' ? 'agora' : 'ao fim do turno'}.
-            </Strip>
-          ) : null}
-          {active && busySubs.length ? (
-            <Strip
-              icon="git-network-outline"
-              tone="accent"
-              testID="strip-subagents"
-              action={
+            {sessions.map((s) => {
+              const active = s.id === view?.session.id
+              const sBusy = BUSY_STATUS.has(liveStatus(s, live, windowOpen))
+              return (
                 <Pressable
-                  onPress={() => setConfirmStopSubs(true)}
-                  hitSlop={8}
-                  testID="stop-subagents"
+                  key={s.id}
+                  testID={`session-tab-${s.depth === 0 ? 'main' : s.id}`}
+                  onPress={() => onOpenSession(s.id)}
+                  style={({ pressed }) => [
+                    st.tab,
+                    active ? st.tabOn : pressed && { backgroundColor: colors.hover }
+                  ]}
                 >
-                  <Text style={st.footLink}>Parar</Text>
+                  {sBusy ? (
+                    <ActivityIndicator size={12} color={colors.accentStrong} />
+                  ) : (
+                    <Ionicons
+                      name={s.depth === 0 ? 'chatbubble-outline' : 'git-network-outline'}
+                      size={14}
+                      color={active ? colors.fg : colors.subtle}
+                    />
+                  )}
+                  <Text style={[st.tabText, active && st.tabTextOn]} numberOfLines={1}>
+                    {sessionLabel(s)}
+                  </Text>
                 </Pressable>
-              }
-            >
-              {busySubs.length === 1
-                ? `Subagente “${sessionLabel(busySubs[0])}” rodando`
-                : `${busySubs.length} subagentes rodando`}
-            </Strip>
-          ) : null}
-          {active && sessionError && sessionError !== dismissedError ? (
-            <Strip
-              icon="alert-circle-outline"
-              tone="danger"
-              testID="strip-error"
-              action={
-                <Pressable onPress={() => setDismissedError(sessionError)} hitSlop={8}>
-                  <Ionicons name="close" size={16} color={colors.subtle} />
-                </Pressable>
-              }
-            >
-              {sessionError}
-            </Strip>
-          ) : null}
-          {active && question ? (
-            <QuestionPanel
-              key={question.id}
-              request={question}
-              onAnswer={(answers) => run(() => driver.answer(id, question.id, answers))}
-              onCancel={() => run(() => driver.cancelQuestion(id, question.id))}
-            />
-          ) : null}
-          {active && !question && retry ? (
-            <RetryPanel
-              request={retry}
-              onDecide={(a) => run(() => driver.retry(id, retry.id, a))}
-            />
-          ) : null}
-          {active && !question && !retry ? (
-            <ApprovalPanel
-              approvals={live?.approvals ?? []}
-              sessions={sessions}
-              viewSessionId={sid}
-              onDecide={decideApproval}
-              onOpenSession={onOpenSession}
-            />
-          ) : null}
-          {/* o composer fica sempre na mesma posição (o rascunho e os anexos sobrevivem a uma
-              queda da conexão — ex.: voltar do seletor de fotos — e ao questionário/retry) */}
-          {callHere ? <CallDock /> : null}
-          {(active || mode === 'offline') && !callHere ? (
-            <View style={active && (question || retry) ? st.hidden : undefined}>
-              <RemoteComposer
-                busy={active && busy}
-                statusText={active ? statusText : 'Reconectando…'}
-                hostName={local ? 'este celular' : hostName}
-                queue={active ? queue : []}
-                skills={local ? [] : (live?.skills ?? [])}
-                placeholder={
-                  view?.session.depth
-                    ? 'Mensagem ao subagente…'
-                    : local
-                      ? 'Mensagem…'
-                      : `Mensagem para ${hostName}…`
+              )
+            })}
+          </ScrollView>
+        ) : null}
+        <KeyboardAvoidingView
+          behavior="padding"
+          // o quadro dela é medido dentro da folha: a folha começa abaixo da barra de status e do
+          // cabeçalho
+          keyboardVerticalOffset={insets.top + HEADER_HEIGHT}
+          style={{ flex: 1 }}
+        >
+          {view && ctx ? (
+            <RowCtx.Provider value={ctx}>
+              <FlashList
+                key={view.session.id}
+                ref={list}
+                data={rows}
+                keyExtractor={(r) => r.key}
+                getItemType={(r) => r.type}
+                extraData={listExtra}
+                initialScrollIndex={rows.length ? rows.length - 1 : undefined}
+                maintainVisibleContentPosition={{
+                  startRenderingFromBottom: true,
+                  autoscrollToBottomThreshold: 0.2
+                }}
+                contentContainerStyle={{ paddingTop: 12, paddingBottom: 16 }}
+                onScroll={(e) => {
+                  const n = e.nativeEvent
+                  const bottom =
+                    n.contentSize.height - n.contentOffset.y - n.layoutMeasurement.height < 80
+                  if (bottom !== atBottom) setAtBottom(bottom)
+                  if (bottom) stick.current = true
+                }}
+                scrollEventThrottle={100}
+                onScrollBeginDrag={unstick}
+                onContentSizeChange={followEnd}
+                ListEmptyComponent={
+                  <View style={st.center}>
+                    <Text style={st.goneText}>Nenhuma mensagem nesta sessão.</Text>
+                  </View>
                 }
-                disabled={
-                  !active
-                    ? 'Sem conexão — reconectando…'
-                    : local && !connected && !busy
-                      ? 'Sem conexão — novos turnos esperam o servidor'
-                      : null
-                }
-                onSend={send}
-                voiceConfig={loaded?.chat.config as Record<string, unknown> | undefined}
-                openFile={remoteOn ? openFileSel : null}
-                onClearOpenFile={() => openFileStore.clear(id)}
-                files={remoteOn ? hostFiles : null}
-                onStop={() => run(() => driver.stop(id, sid))}
-                onQueueForce={(qid) => run(() => driver.queueForce(id, sid, qid))}
-                onQueueRemove={(qid) => run(() => driver.queueRemove(id, sid, qid))}
+                renderItem={({ item }) => (
+                  <MessageRow row={item} onToggleOld={() => setShowOld((v) => !v)} />
+                )}
               />
+            </RowCtx.Provider>
+          ) : (
+            <View style={st.center}>
+              <Text style={st.goneText}>Nenhuma mensagem ainda.</Text>
             </View>
+          )}
+          {!atBottom ? (
+            <Pressable
+              style={({ pressed }) => [st.toBottom, pressed && { backgroundColor: colors.active }]}
+              onPress={toEnd}
+              accessibilityLabel="Ir para o fim"
+              testID="scroll-to-bottom"
+            >
+              <Ionicons name="arrow-down" size={20} color={colors.fg} />
+            </Pressable>
           ) : null}
-          {loaded.broken ? (
-            <Text style={st.broken}>
-              {loaded.broken}{' '}
-              {loaded.broken === 1
-                ? 'registro não pôde ser decifrado'
-                : 'registros não puderam ser decifrados'}{' '}
-              e não aparece{loaded.broken === 1 ? '' : 'm'}.
-            </Text>
-          ) : null}
-          <BottomInset />
-        </View>
-      </KeyboardAvoidingView>
+          <View style={st.footer}>
+            {view?.localOverride ? (
+              <View style={st.footRow} testID="local-version-note">
+                <Ionicons name="git-branch-outline" size={16} color={colors.accentStrong} />
+                <Text style={st.footText} numberOfLines={2}>
+                  Vendo outra versão só neste aparelho.
+                </Text>
+                <Pressable onPress={() => setLocalSel(null)} hitSlop={8}>
+                  <Text style={st.footLink}>Voltar à atual</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {selfDiverged ? (
+              <DivergencePanel
+                chatId={id}
+                state={state}
+                showOnline={showOnline}
+                onShowOnline={setShowOnline}
+                onDetails={setDivDetails}
+              />
+            ) : !active ? (
+              <HostStateBanner
+                chatId={id}
+                mode={mode}
+                state={state}
+                localTools={localWarn}
+                onTakeover={() => setTakeover(true)}
+              />
+            ) : null}
+            {local && !connected ? (
+              <Strip icon="cloud-offline-outline" tone="accent" testID="strip-local-offline">
+                {busy
+                  ? 'Sem conexão: o turno termina neste celular e sobe quando a conexão voltar.'
+                  : 'Sem conexão com o servidor: o que rodou aqui sobe quando a conexão voltar; novos turnos esperam a conexão.'}
+              </Strip>
+            ) : null}
+            {remoteOn && handover ? (
+              <Strip icon="swap-horizontal-outline" tone="accent" testID="strip-handover">
+                {handover.to_name} vai assumir este chat{' '}
+                {handover.mode === 'force' ? 'agora' : 'ao fim do turno'}.
+              </Strip>
+            ) : null}
+            {active && busySubs.length ? (
+              <Strip
+                icon="git-network-outline"
+                tone="accent"
+                testID="strip-subagents"
+                action={
+                  <Pressable
+                    onPress={() => setConfirmStopSubs(true)}
+                    hitSlop={8}
+                    testID="stop-subagents"
+                  >
+                    <Text style={st.footLink}>Parar</Text>
+                  </Pressable>
+                }
+              >
+                {busySubs.length === 1
+                  ? `Subagente “${sessionLabel(busySubs[0])}” rodando`
+                  : `${busySubs.length} subagentes rodando`}
+              </Strip>
+            ) : null}
+            {active && sessionError && sessionError !== dismissedError ? (
+              <Strip
+                icon="alert-circle-outline"
+                tone="danger"
+                testID="strip-error"
+                action={
+                  <Pressable onPress={() => setDismissedError(sessionError)} hitSlop={8}>
+                    <Ionicons name="close" size={18} color={colors.subtle} />
+                  </Pressable>
+                }
+              >
+                {sessionError}
+              </Strip>
+            ) : null}
+            {active && question ? (
+              <QuestionPanel
+                key={question.id}
+                request={question}
+                onAnswer={(answers) => run(() => driver.answer(id, question.id, answers))}
+                onCancel={() => run(() => driver.cancelQuestion(id, question.id))}
+              />
+            ) : null}
+            {active && !question && retry ? (
+              <RetryPanel
+                request={retry}
+                onDecide={(a) => run(() => driver.retry(id, retry.id, a))}
+              />
+            ) : null}
+            {active && !question && !retry ? (
+              <ApprovalPanel
+                approvals={live?.approvals ?? []}
+                sessions={sessions}
+                viewSessionId={sid}
+                onDecide={decideApproval}
+                onOpenSession={onOpenSession}
+              />
+            ) : null}
+            {/* o composer fica sempre na mesma posição (o rascunho e os anexos sobrevivem a uma
+              queda da conexão — ex.: voltar do seletor de fotos — e ao questionário/retry) */}
+            {callHere ? <CallDock /> : null}
+            {(active || mode === 'offline') && !callHere ? (
+              <View style={active && (question || retry) ? st.hidden : undefined}>
+                <RemoteComposer
+                  busy={active && busy}
+                  statusText={active ? statusText : 'Reconectando…'}
+                  hostName={local ? 'este celular' : hostName}
+                  queue={active ? queue : []}
+                  skills={local ? [] : (live?.skills ?? [])}
+                  placeholder={
+                    view?.session.depth
+                      ? 'Mensagem ao subagente…'
+                      : local
+                        ? 'Mensagem…'
+                        : `Mensagem para ${hostName}…`
+                  }
+                  disabled={
+                    !active
+                      ? 'Sem conexão — reconectando…'
+                      : local && !connected && !busy
+                        ? 'Sem conexão — novos turnos esperam o servidor'
+                        : null
+                  }
+                  onSend={send}
+                  voiceConfig={loaded?.chat.config as Record<string, unknown> | undefined}
+                  openFile={remoteOn ? openFileSel : null}
+                  onClearOpenFile={() => openFileStore.clear(id)}
+                  files={remoteOn ? hostFiles : null}
+                  onStop={() => run(() => driver.stop(id, sid))}
+                  onQueueForce={(qid) => run(() => driver.queueForce(id, sid, qid))}
+                  onQueueRemove={(qid) => run(() => driver.queueRemove(id, sid, qid))}
+                />
+              </View>
+            ) : null}
+            {loaded.broken ? (
+              <Text style={st.broken}>
+                {loaded.broken}{' '}
+                {loaded.broken === 1
+                  ? 'registro não pôde ser decifrado'
+                  : 'registros não puderam ser decifrados'}{' '}
+                e não aparece{loaded.broken === 1 ? '' : 'm'}.
+              </Text>
+            ) : null}
+          </View>
+          {/* 8 px entre o composer e a borda da folha, acima do recuo inferior (DESIGN §6) */}
+          <BottomInset extra={spacing.sm} />
+        </KeyboardAvoidingView>
+      </View>
       <ConfirmDialog
         visible={!!callBlock}
         title="Chamada de voz indisponível"
@@ -1056,34 +1080,37 @@ export default function ChatScreen() {
         title="Processos no host"
         subtitle="Somente leitura — os logs completos ficam no host."
       >
-        {(live?.processes ?? []).map((p) => (
-          <View key={p.id} style={st.proc} testID="process-row">
-            <View style={st.procHead}>
-              <View
-                style={[
-                  st.procDot,
-                  { backgroundColor: p.status === 'running' ? colors.success : colors.faint }
-                ]}
-              />
-              <Text style={st.procName} numberOfLines={1}>
-                {p.id} · {p.name || p.command}
+        <View style={st.group}>
+          {(live?.processes ?? []).map((p, i) => (
+            <View key={p.id} style={st.proc} testID="process-row">
+              {i > 0 ? <View style={st.procSep} /> : null}
+              <View style={st.procHead}>
+                <View
+                  style={[
+                    st.procDot,
+                    { backgroundColor: p.status === 'running' ? colors.success : colors.faint }
+                  ]}
+                />
+                <Text style={st.procName} numberOfLines={1}>
+                  {p.id} · {p.name || p.command}
+                </Text>
+                <Text style={st.procMeta}>
+                  {p.status === 'running'
+                    ? 'rodando'
+                    : `saiu${p.exitCode != null ? ` (${p.exitCode})` : p.signal ? ` (${p.signal})` : ''}`}
+                </Text>
+              </View>
+              <Text style={st.procCmd} numberOfLines={2}>
+                {p.command}
               </Text>
-              <Text style={st.procMeta}>
-                {p.status === 'running'
-                  ? 'rodando'
-                  : `saiu${p.exitCode != null ? ` (${p.exitCode})` : p.signal ? ` (${p.signal})` : ''}`}
-              </Text>
+              {p.lastLine ? (
+                <Text style={st.procLine} numberOfLines={2}>
+                  {p.lastLine}
+                </Text>
+              ) : null}
             </View>
-            <Text style={st.procCmd} numberOfLines={2}>
-              {p.command}
-            </Text>
-            {p.lastLine ? (
-              <Text style={st.procLine} numberOfLines={2}>
-                {p.lastLine}
-              </Text>
-            ) : null}
-          </View>
-        ))}
+          ))}
+        </View>
       </Sheet>
       <ConfirmDialog
         visible={confirmStopSubs}
@@ -1215,86 +1242,133 @@ export default function ChatScreen() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+/** Altura do cabeçalho na moldura (DESIGN §4). */
+const HEADER_HEIGHT = 56
+
+const useStyles = makeStyles((c) => ({
+  // moldura (barra de status + cabeçalho) e a folha da conversa (DESIGN §4, = ui/Screen.tsx)
+  root: { flex: 1, backgroundColor: c.frame },
+  sheet: {
+    flex: 1,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    overflow: 'hidden'
+  },
   header: {
+    height: HEADER_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 6,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.bg
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm
   },
-  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headText: { flex: 1, gap: 2, paddingVertical: 2 },
+  back: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  headText: { flex: 1, gap: 1, paddingHorizontal: spacing.xs },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  title: { color: colors.fg, fontSize: 16.5, fontWeight: '600' },
-  sub: { color: colors.subtle, fontSize: 11.5 },
-  tabs: {
-    flexGrow: 0,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+  title: { color: c.fg, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  titleWithSub: { fontSize: 16, lineHeight: 21 },
+  sub: { color: c.subtle, fontSize: 13, lineHeight: 17 },
+  localBadge: { color: c.accentStrong, fontSize: 13, lineHeight: 17, flexShrink: 1 },
+  // sessões (principal + subagentes): pílulas sem borda no topo da folha
+  tabs: { flexGrow: 0 },
+  tabsIn: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs
   },
-  tabsIn: { gap: 6, paddingHorizontal: 12, paddingVertical: 8 },
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     maxWidth: 220,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border
+    height: 32,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill
   },
-  tabOn: { backgroundColor: colors.active, borderColor: colors.borderStrong },
-  tabText: { color: colors.subtle, fontSize: 12.5 },
-  localBadge: { color: colors.accentStrong, fontSize: 11.5 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 },
-  goneTitle: { color: colors.fg, fontSize: 17, fontWeight: '600' },
-  goneText: { color: colors.muted, fontSize: 14, textAlign: 'center' },
-  goneBtn: { marginTop: 8, padding: 10 },
-  toBottom: {
-    alignSelf: 'center',
-    width: 38,
-    height: 38,
-    marginTop: -46,
-    marginBottom: 8,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.elevated,
+  tabOn: { backgroundColor: c.active },
+  tabText: { color: c.subtle, fontSize: 13, fontWeight: '500' },
+  tabTextOn: { color: c.fg },
+  center: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 2
+    gap: spacing.sm,
+    padding: spacing.xxl
   },
-  footer: {
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.surface,
-    gap: 4
+  goneTile: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xs
   },
-  footRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
-  footText: { flex: 1, color: colors.subtle, fontSize: 12.5 },
-  footLink: { color: colors.accentStrong, fontSize: 13, fontWeight: '500' },
-  broken: { color: colors.warning, fontSize: 11.5, paddingHorizontal: 16 },
+  goneTitle: { color: c.fg, fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  goneText: { color: c.muted, fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  goneBtn: { marginTop: spacing.sm, padding: 10 },
+  link: { color: c.accentStrong, fontSize: 15, fontWeight: '500' },
+  // flutua sobre a conversa: elevado + sombra leve
+  toBottom: {
+    alignSelf: 'center',
+    width: 40,
+    height: 40,
+    marginTop: -48,
+    marginBottom: spacing.sm,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: c.border,
+    backgroundColor: c.elevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3
+  },
+  // pilha acima do composer + o composer, na própria folha (sem faixa nem borda)
+  footer: { paddingHorizontal: spacing.sm, paddingTop: spacing.xs, gap: spacing.sm },
+  footRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm
+  },
+  footText: { flex: 1, color: c.subtle, fontSize: 13, lineHeight: 18 },
+  footLink: { color: c.accentStrong, fontSize: 14, fontWeight: '500' },
+  broken: { color: c.warning, fontSize: 12, lineHeight: 16, paddingHorizontal: spacing.sm },
   hidden: { display: 'none' },
-  proc: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.elevated,
-    padding: 10,
-    marginBottom: 8,
-    gap: 4
+  // processos: um grupo com uma linha por processo, separadores recuados
+  group: { backgroundColor: c.surface, borderRadius: radius.lg, overflow: 'hidden' },
+  proc: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: 4 },
+  procSep: {
+    position: 'absolute',
+    top: 0,
+    left: spacing.lg,
+    right: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: c.border
   },
-  procHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  procHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   procDot: { width: 8, height: 8, borderRadius: 4 },
-  procName: { flex: 1, color: colors.fg, fontSize: 14, fontWeight: '500' },
-  procMeta: { color: colors.subtle, fontSize: 12 },
-  procCmd: { color: colors.muted, fontFamily: 'monospace', fontSize: 12 },
-  procLine: { color: colors.faint, fontFamily: 'monospace', fontSize: 11.5 }
-})
+  procName: { flex: 1, color: c.fg, fontSize: 15, fontWeight: '500' },
+  procMeta: { color: c.subtle, fontSize: 12 },
+  procCmd: { color: c.muted, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
+  procLine: { color: c.faint, fontFamily: font.mono, fontSize: 12, lineHeight: 17 }
+}))

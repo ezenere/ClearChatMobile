@@ -6,12 +6,13 @@
 // e ler a linha "CLEARCHAT_STREAMTEST ..." no logcat.
 import { useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { newAccumulator, streamChat } from '@vendor/desktop/agent/llm'
 import { extractPage } from '@vendor/desktop/tools/pageExtract'
-import { colors } from '@/ui/theme'
+import { makeStyles } from '@/ui/theme'
 
 export default function StreamTest() {
+  const st = useStyles()
   const { base = 'http://127.0.0.1:8790' } = useLocalSearchParams<{ base?: string }>()
   const [line, setLine] = useState('rodando…')
   useEffect(() => {
@@ -60,7 +61,7 @@ export default function StreamTest() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, padding: 24, justifyContent: 'center' },
-  text: { color: colors.fg, fontSize: 14, fontFamily: 'monospace' }
-})
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.bg, padding: 24, justifyContent: 'center' },
+  text: { color: c.fg, fontSize: 14, fontFamily: 'monospace' }
+}))

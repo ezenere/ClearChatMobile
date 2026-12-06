@@ -4,14 +4,14 @@
 // árvores (`@/settings/global/tree`): cada seção numa subpágina, aberta por `settings/[...path]`.
 // Tudo sincroniza com os outros dispositivos, menos o que é do aparelho (§4.4). Sem conta: tudo fica
 // só aqui, sem Dispositivos/Conta, e "Entrar numa conta" no topo.
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { useSession } from '@/account/react'
 import type { Connection } from '@/account/session'
 import { SignInCard } from '@/settings/AccountRequired'
 import { GLOBAL_TREE, useGlobalCtx } from '@/settings/global/tree'
 import { TreePage } from '@/settings/tree/TreePage'
 import { Banner, StatusPill } from '@/ui/Card'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
 
 const CONNECTION: Record<
   Connection,
@@ -30,6 +30,7 @@ const HELP_SYNC =
 
 export default function SettingsHome() {
   const s = useSession()
+  const st = useStyles()
   const ctx = useGlobalCtx()
   const local = ctx.local
   const conn = local ? { tone: 'muted' as const, label: 'Neste celular' } : CONNECTION[s.connection]
@@ -67,8 +68,8 @@ export default function SettingsHome() {
   )
 }
 
-const st = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm },
-  name: { color: colors.fg, fontSize: 22, fontWeight: '700' },
-  email: { color: colors.muted, fontSize: 14, marginTop: 2 }
-})
+const useStyles = makeStyles((c) => ({
+  top: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.xs },
+  name: { color: c.fg, fontSize: 22, lineHeight: 28, fontWeight: '600' },
+  email: { color: c.subtle, fontSize: 14, marginTop: 2 }
+}))

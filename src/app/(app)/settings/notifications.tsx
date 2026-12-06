@@ -3,7 +3,7 @@
 // permissão do Android (com atalho para as configurações do sistema quando negada) e um aviso de
 // teste local. Nada disto sincroniza.
 import { useCallback, useEffect, useState } from 'react'
-import { AppState, StyleSheet, View } from 'react-native'
+import { AppState, View } from 'react-native'
 import { useSession } from '@/account/react'
 import { randomBytes } from '@/crypto'
 import { buildNotification, randomTag } from '@/push/model'
@@ -19,10 +19,10 @@ import type { PermissionState, PushStatus } from '@/push/registration'
 import { present } from '@/push/task'
 import { SettingsScreen } from '@/settings/ui'
 import { Button } from '@/ui/Button'
-import { Banner, Card, Divider, SectionLabel, StatusPill, ToggleRow } from '@/ui/Card'
+import { Banner, SectionLabel, StatusPill, ToggleRow } from '@/ui/Card'
+import { Group } from '@/settings/config/common'
 import { Chip } from '@/ui/Help'
 import { useToast } from '@/ui/Toast'
-import { spacing } from '@/ui/theme'
 import { AccountRequired } from '@/settings/AccountRequired'
 
 const STATUS: Record<
@@ -171,7 +171,7 @@ function NotificationSettings() {
         />
       ) : null}
 
-      <Card padded={false}>
+      <Group>
         <ToggleRow
           title="Notificações neste aparelho"
           help="Avisos dos chats mesmo com o app fechado."
@@ -180,14 +180,13 @@ function NotificationSettings() {
           disabled={busy}
           testID="push-enabled"
         />
-        <Divider />
-        <View style={st.statusRow}>
+        <View style={{ flexDirection: 'row' }}>
           <StatusPill testID="push-status" tone={pill.tone} label={pill.label} />
         </View>
-      </Card>
+      </Group>
 
       <SectionLabel>Avisar sobre</SectionLabel>
-      <Card padded={false}>
+      <Group>
         <ToggleRow
           title="Pendências"
           help="Aprovações, perguntas do agente e novas tentativas."
@@ -196,7 +195,6 @@ function NotificationSettings() {
           disabled={!prefs.enabled}
           testID="push-kind-pending"
         />
-        <Divider />
         <ToggleRow
           title="Respostas prontas"
           help="Turnos que você começou daqui ou com o computador ausente."
@@ -205,7 +203,6 @@ function NotificationSettings() {
           disabled={!prefs.enabled}
           testID="push-kind-reply"
         />
-        <Divider />
         <ToggleRow
           title="Erros"
           help="Turno que parou com erro (nas mesmas condições das respostas)."
@@ -214,7 +211,6 @@ function NotificationSettings() {
           disabled={!prefs.enabled}
           testID="push-kind-error"
         />
-        <Divider />
         <ToggleRow
           title="Host offline"
           help="O computador que executava um chat caiu."
@@ -223,10 +219,10 @@ function NotificationSettings() {
           disabled={!prefs.enabled}
           testID="push-kind-host-offline"
         />
-      </Card>
+      </Group>
 
       <SectionLabel>Conteúdo</SectionLabel>
-      <Card padded={false}>
+      <Group>
         <ToggleRow
           title="Mostrar trecho"
           help="O começo da resposta, a pergunta ou o que a aprovação pede. O texto do aviso vem cifrado de ponta a ponta: o servidor e o Google só veem o tipo e o horário. Na tela bloqueada o Android esconde o conteúdo."
@@ -245,7 +241,7 @@ function NotificationSettings() {
           disabled={!prefs.enabled}
           testID="push-excerpt"
         />
-      </Card>
+      </Group>
 
       <Button
         title="Enviar notificação de teste"
@@ -258,11 +254,3 @@ function NotificationSettings() {
     </SettingsScreen>
   )
 }
-
-const st = StyleSheet.create({
-  statusRow: {
-    flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md
-  }
-})

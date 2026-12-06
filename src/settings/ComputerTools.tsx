@@ -10,8 +10,8 @@ import { View } from 'react-native'
 import { COMPUTER_TOOL_NAMES, DEVICE_ONLY_NOTE, DEVICE_ONLY_TITLE } from '@shared/deviceTools'
 import { TOOL_LABELS } from '@shared/tools'
 import type { ChatConfig, ToolName } from '@shared/types'
-import { Card, Divider, ToggleRow } from '@/ui/Card'
-import { spacing } from '@/ui/theme'
+import { ToggleRow } from '@/ui/Card'
+import { Group } from './config/common'
 import { ToolSendLine, type CompactCfg, type ToolSearchModeView } from './ToolsSend'
 import { FieldLabel } from './ui'
 
@@ -42,8 +42,8 @@ export function ComputerToolsGroup({
       <FieldLabel help={DEVICE_ONLY_NOTE.computer} testID={`${testID}-label`}>
         {DEVICE_ONLY_TITLE.computer}
       </FieldLabel>
-      <Card padded={false} testID={testID}>
-        {COMPUTER_TOOL_NAMES.map((t, i) => {
+      <Group testID={testID}>
+        {COMPUTER_TOOL_NAMES.map((t) => {
           const row = (
             <>
               <ToggleRow
@@ -66,14 +66,9 @@ export function ComputerToolsGroup({
               ) : null}
             </>
           )
-          return (
-            <View key={t} style={{ paddingHorizontal: spacing.lg, paddingVertical: 2 }}>
-              {i ? <Divider /> : null}
-              {wrap ? wrap(t, row) : row}
-            </View>
-          )
+          return <View key={t}>{wrap ? wrap(t, row) : row}</View>
         })}
-      </Card>
+      </Group>
     </>
   )
 }

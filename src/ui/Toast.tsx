@@ -1,10 +1,10 @@
 // Toast curto (confirmações como "Copiado"): provider no layout raiz + useToast().
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, radius, spacing, toneColors, type Tone } from './theme'
+import { makeStyles, radius, spacing, toneColors, useTheme, type Tone } from './theme'
 
 interface ToastMsg {
   id: number
@@ -21,6 +21,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const seq = useRef(0)
   const insets = useSafeAreaInsets()
+  const styles = useStyles()
+  const { colors } = useTheme()
   const show = useCallback((text: string, tone: Tone = 'success') => {
     if (timer.current) clearTimeout(timer.current)
     setMsg({ id: ++seq.current, text, tone })
@@ -37,11 +39,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           pointerEvents="none"
           style={[styles.wrap, { bottom: insets.bottom + spacing.xl }]}
         >
-          <View style={styles.toast} accessibilityLiveRegion="polite">
+          <View
+            style={[styles.toast, msg.tone === 'danger' && { borderColor: colors.danger }]}
+            accessibilityLiveRegion="polite"
+          >
             <Ionicons
-              name={msg.tone === 'success' ? 'checkmark-circle' : 'information-circle'}
+              name={
+                msg.tone === 'success'
+                  ? 'checkmark-circle'
+                  : msg.tone === 'info'
+                    ? 'information-circle'
+                    : 'alert-circle'
+              }
               size={18}
-              color={toneColors[msg.tone].fg}
+              color={toneColors(colors)[msg.tone].fg}
             />
             <Text style={styles.text}>{msg.text}</Text>
           </View>
@@ -51,7 +62,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
-const styles = StyleSheet.create({
+// DESIGN.md §5: `elevated`, raio 16, sombra; erro com anel `danger`
+const useStyles = makeStyles((c, t) => ({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   toast: {
     flexDirection: 'row',
@@ -59,11 +71,16 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    borderRadius: radius.pill,
-    backgroundColor: colors.active,
+    borderRadius: radius.lg,
+    backgroundColor: c.elevated,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    maxWidth: '90%'
+    borderColor: t.scheme === 'dark' ? c.border : 'transparent',
+    maxWidth: '90%',
+    shadowColor: '#000',
+    shadowOpacity: t.scheme === 'dark' ? 0.45 : 0.12,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6
   },
-  text: { color: colors.fg, fontSize: 14, fontWeight: '500' }
-})
+  text: { color: c.fg, fontSize: 14, fontWeight: '500', flexShrink: 1 }
+}))

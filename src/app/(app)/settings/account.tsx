@@ -11,6 +11,7 @@ import { SettingsScreen } from '@/settings/ui'
 import { RenameDialog } from '@/settings/RenameDialog'
 import { Button } from '@/ui/Button'
 import { Banner, Card, Divider, ListItem, SectionLabel, ToggleRow } from '@/ui/Card'
+import { GroupDivider, GroupRow } from '@/settings/config/common'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { useToast } from '@/ui/Toast'
 import { spacing } from '@/ui/theme'
@@ -94,7 +95,7 @@ function AccountSettings() {
 
       <SectionLabel>Neste aparelho</SectionLabel>
       <Card padded={false}>
-        <View style={st.pad}>
+        <GroupRow>
           <ToggleRow
             title="Lembrar neste aparelho"
             help="Ligado, o app abre direto (a chave fica guardada no Keystore deste aparelho); use Bloquear para pedir a senha. Desligado, a senha é pedida quando o app abrir de novo."
@@ -108,11 +109,11 @@ function AccountSettings() {
             }
             testID="account-remember"
           />
-        </View>
+        </GroupRow>
         {bio ? (
           <>
-            <Divider />
-            <View style={st.pad}>
+            <GroupDivider />
+            <GroupRow>
               <ToggleRow
                 title="Exigir biometria"
                 help="A chave guardada só abre com a sua digital/rosto."
@@ -123,10 +124,10 @@ function AccountSettings() {
                 }
                 testID="account-biometric"
               />
-            </View>
+            </GroupRow>
           </>
         ) : null}
-        <Divider />
+        <GroupDivider />
         <ListItem
           testID="home-sync"
           icon="sync-outline"
@@ -203,7 +204,6 @@ function AccountSettings() {
 }
 
 const st = StyleSheet.create({
-  pad: { paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
   noticeAction: { marginTop: spacing.sm, flexDirection: 'row' },
   actions: { gap: spacing.sm, marginTop: spacing.xs }
 })

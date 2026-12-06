@@ -1,7 +1,8 @@
-// Caixa de busca (lupa + texto + limpar) — a mesma aparência da busca dos chats.
+// Caixa de busca (lupa + texto + limpar) — a mesma da busca dos chats.
+// Visual: DESIGN.md §5 — pílula de 44, `surface`, sem borda, lupa 18 `subtle`, texto 16.
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { Pressable, StyleSheet, TextInput, View } from 'react-native'
-import { colors, radius } from './theme'
+import { Pressable, TextInput, View } from 'react-native'
+import { makeStyles, radius, spacing, useTheme } from './theme'
 
 export function SearchField({
   value,
@@ -16,9 +17,11 @@ export function SearchField({
   onSubmit?: () => void
   testID?: string
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={st.box}>
-      <Ionicons name="search" size={17} color={colors.subtle} />
+      <Ionicons name="search-outline" size={18} color={colors.subtle} />
       <TextInput
         testID={testID}
         value={value}
@@ -26,6 +29,8 @@ export function SearchField({
         onSubmitEditing={onSubmit}
         placeholder={placeholder}
         placeholderTextColor={colors.faint}
+        selectionColor={colors.accentStrong}
+        cursorColor={colors.accentStrong}
         style={st.input}
         returnKeyType="search"
         autoCorrect={false}
@@ -40,17 +45,15 @@ export function SearchField({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   box: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    height: 42,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border
+    gap: spacing.sm,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: c.surface
   },
-  input: { flex: 1, color: colors.fg, fontSize: 15, paddingVertical: 0 }
-})
+  input: { flex: 1, color: c.fg, fontSize: 16, paddingVertical: 0 }
+}))

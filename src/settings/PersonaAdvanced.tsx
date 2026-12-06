@@ -7,7 +7,7 @@
 // rótulos com a marca de campo próprio e, na assinatura, a ★ marca a herdada.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import {
   APP_SIGNATURES,
   normalizeAppSignatureId,
@@ -19,9 +19,11 @@ import { environmentBlock } from '@/agent/request'
 import { FieldLabel, Multiline, NumberField, Row } from '@/settings/ui'
 import { Chip, Chips } from '@/ui/Help'
 import { TextButton } from '@/ui/Button'
-import { Card, Divider, ToggleRow } from '@/ui/Card'
+import { Card, ToggleRow } from '@/ui/Card'
 import { TextField } from '@/ui/TextField'
-import { colors, font, radius, spacing } from '@/ui/theme'
+import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
+import { useSurface } from '@/ui/surface'
+import { Group, GroupDivider } from './config/common'
 
 type Patch = (p: Partial<ChatConfig>) => void
 /** Rótulo de uma seção (`units` = as unidades da herança que ela cobre). */
@@ -49,66 +51,65 @@ const plainLabel: LabelFn = (title, _units, right, help) => (
 
 /** Janela de contexto (manual), limite da compactação e prompt de compactação. */
 export function ContextEditor({ cfg, patch, label = plainLabel, where = 'nesta persona' }: Props) {
+  const st = useStyles()
   const override = cfg.contextWindow != null && cfg.contextWindow > 0
   const pct = Math.round((cfg.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)
   const [promptOpen, setPromptOpen] = useState(cfg.compactPrompt != null)
   return (
     <>
       {label('Janela e compactação', ['contextWindow', 'compactThreshold', 'autoCompact'])}
-      <Card padded={false}>
-        <View style={st.row}>
-          <ToggleRow
-            title="Definir janela manualmente"
-            help="Para endpoints que não informam o tamanho do contexto."
-            value={override}
-            onChange={(v) => patch({ contextWindow: v ? 128_000 : null })}
-            testID="persona-window-override"
-          />
-        </View>
+      <Group>
+        <ToggleRow
+          key="override"
+          title="Definir janela manualmente"
+          help="Para endpoints que não informam o tamanho do contexto."
+          value={override}
+          onChange={(v) => patch({ contextWindow: v ? 128_000 : null })}
+          testID="persona-window-override"
+        />
         {override ? (
-          <View style={st.row}>
-            <NumberField
-              label="Janela (tokens)"
-              value={cfg.contextWindow ?? null}
-              min={1}
-              max={10_000_000}
-              onChange={(v) => v && patch({ contextWindow: v })}
-              testID="persona-window"
-            />
-          </View>
-        ) : null}
-        <Divider />
-        <View style={st.row}>
           <NumberField
-            label="Sugerir compactação em"
-            value={pct}
-            min={10}
-            max={100}
-            suffix="%"
-            onChange={(v) =>
-              patch({ compactThreshold: v == null ? DEFAULT_COMPACT_THRESHOLD : v / 100 })
-            }
-            testID="persona-compact-threshold"
+            key="window"
+            label="Janela (tokens)"
+            value={cfg.contextWindow ?? null}
+            min={1}
+            max={10_000_000}
+            onChange={(v) => v && patch({ contextWindow: v })}
+            testID="persona-window"
           />
-        </View>
-        <View style={st.row}>
-          <ToggleRow
-            title="Compactar automaticamente"
-            help="Sessão principal, ao atingir o limite. Subagentes: sempre."
-            value={!!cfg.autoCompact}
-            onChange={(autoCompact) => patch({ autoCompact })}
-            testID="persona-autocompact"
-          />
-        </View>
-      </Card>
+        ) : null}
+        <NumberField
+          key="threshold"
+          label="Sugerir compactação em"
+          value={pct}
+          min={10}
+          max={100}
+          suffix="%"
+          onChange={(v) =>
+            patch({ compactThreshold: v == null ? DEFAULT_COMPACT_THRESHOLD : v / 100 })
+          }
+          testID="persona-compact-threshold"
+        />
+        <ToggleRow
+          key="auto"
+          title="Compactar automaticamente"
+          help="Sessão principal, ao atingir o limite. Subagentes: sempre."
+          value={!!cfg.autoCompact}
+          onChange={(autoCompact) => patch({ autoCompact })}
+          testID="persona-autocompact"
+        />
+      </Group>
       {label(
         'Prompt de compactação',
         ['compactPrompt'],
         <View style={st.rowRight}>
-          <Chip
-            label={cfg.compactPrompt != null ? `personalizado ${where}` : 'padrão do app'}
-            testID="persona-compact-prompt-source"
-          />
+          {/* o Chip se alinha no topo (alignSelf): a View o centraliza na linha */}
+          <View>
+            <Chip
+              label={cfg.compactPrompt != null ? `personalizado ${where}` : 'padrão do app'}
+              testID="persona-compact-prompt-source"
+            />
+          </View>
           {cfg.compactPrompt != null ? (
             <TextButton
               title="Restaurar padrão"
@@ -145,6 +146,8 @@ export function SignatureEditor({
   label = plainLabel,
   inherited
 }: Props & { inherited?: { id: string; own: boolean; revert: () => void } }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const id = normalizeAppSignatureId(cfg.appSignature)
   const custom = cfg.appSignatureCustom ?? { referer: '', title: '' }
   const headers = resolveAppSignatureHeaders(id, cfg.appSignatureCustom)
@@ -157,7 +160,7 @@ export function SignatureEditor({
           const star = !!inherited && normalizeAppSignatureId(inherited.id) === s.id
           return (
             <View key={s.id}>
-              {i ? <Divider /> : null}
+              {i ? <GroupDivider /> : null}
               <Row
                 title={s.label}
                 subtitle={s.referer ?? (s.id === 'none' ? 'Não envia os headers' : null)}
@@ -180,7 +183,9 @@ export function SignatureEditor({
                         accessibilityLabel="herdada da persona"
                       />
                     ) : null}
-                    {id === s.id ? <Text style={st.check}>✓</Text> : null}
+                    {id === s.id ? (
+                      <Ionicons name="checkmark" size={20} color={colors.accentStrong} />
+                    ) : null}
                   </View>
                 }
                 testID={`persona-signature-${s.id}${star ? '-star' : ''}`}
@@ -233,26 +238,22 @@ export function ComputerOptions({ cfg, patch, label = plainLabel }: Props) {
         undefined,
         'O diretório raiz da persona é escolhido em cada computador (não sincroniza); no celular os chats não têm pasta.'
       )}
-      <Card padded={false}>
-        <View style={st.row}>
-          <ToggleRow
-            title="Confinar ferramentas à raiz"
-            help="Tools de arquivo recusam caminhos fora dela."
-            value={cfg.confineToRoot !== false}
-            onChange={(confineToRoot) => patch({ confineToRoot })}
-            testID="persona-confine"
-          />
-        </View>
-        <View style={st.row}>
-          <ToggleRow
-            title="Shell em sandbox"
-            help="Linux com bubblewrap: só a raiz é gravável."
-            value={!!cfg.sandboxBash}
-            onChange={(sandboxBash) => patch({ sandboxBash })}
-            testID="persona-sandbox"
-          />
-        </View>
-      </Card>
+      <Group>
+        <ToggleRow
+          title="Confinar ferramentas à raiz"
+          help="Tools de arquivo recusam caminhos fora dela."
+          value={cfg.confineToRoot !== false}
+          onChange={(confineToRoot) => patch({ confineToRoot })}
+          testID="persona-confine"
+        />
+        <ToggleRow
+          title="Shell em sandbox"
+          help="Linux com bubblewrap: só a raiz é gravável."
+          value={!!cfg.sandboxBash}
+          onChange={(sandboxBash) => patch({ sandboxBash })}
+          testID="persona-sandbox"
+        />
+      </Group>
     </>
   )
 }
@@ -261,6 +262,8 @@ export function ComputerOptions({ cfg, patch, label = plainLabel }: Props) {
  *  No celular é exatamente `environmentBlock()` (sistema Android + aviso de que não há shell nem
  *  arquivos), mostrado aqui por inteiro (nada de texto oculto no system prompt). */
 export function EnvironmentOption({ cfg, patch, label = plainLabel }: Props) {
+  const st = useStyles()
+  const onSheet = useSurface() === 'sheet'
   return (
     <>
       {label(
@@ -269,36 +272,35 @@ export function EnvironmentOption({ cfg, patch, label = plainLabel }: Props) {
         undefined,
         'Ligado, o celular acrescenta ao system prompt exatamente o texto abaixo (num computador, o bloco de lá traz raiz, SO, shell e regras).'
       )}
-      <Card padded={false}>
-        <View style={st.row}>
-          <ToggleRow
-            title="Bloco de ambiente"
-            help="Sistema (Android) e o aviso de que o celular não tem shell nem arquivos."
-            value={!!cfg.envInPrompt}
-            onChange={(envInPrompt) => patch({ envInPrompt })}
-            testID="persona-env"
-          />
-        </View>
-      </Card>
-      <Text style={st.block} testID="persona-env-text">
+      <Group>
+        <ToggleRow
+          title="Bloco de ambiente"
+          help="Sistema (Android) e o aviso de que o celular não tem shell nem arquivos."
+          value={!!cfg.envInPrompt}
+          onChange={(envInPrompt) => patch({ envInPrompt })}
+          testID="persona-env"
+        />
+      </Group>
+      <Text style={[st.block, onSheet && st.blockOnSheet]} testID="persona-env-text">
         {environmentBlock()}
       </Text>
     </>
   )
 }
 
-const st = StyleSheet.create({
-  row: { paddingHorizontal: spacing.lg, paddingVertical: 2 },
-  check: { color: colors.accentStrong, fontSize: 16, fontWeight: '700' },
+const useStyles = makeStyles((c) => ({
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // o texto exato do bloco de ambiente: bloco de código na folha (`surface`, raio 12, sem borda)
   block: {
-    color: colors.muted,
-    fontSize: 12.5,
-    lineHeight: 18,
+    color: c.muted,
+    fontSize: 13,
+    lineHeight: 20,
     fontFamily: font.mono,
-    backgroundColor: colors.surface,
-    borderRadius: radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 8
-  }
-})
+    backgroundColor: c.surface,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10
+  },
+  blockOnSheet: { backgroundColor: c.hover }
+}))

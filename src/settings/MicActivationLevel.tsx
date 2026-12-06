@@ -6,11 +6,11 @@
 // usuário toca em "Testar" (nunca sozinho). Arrastar/tocar no medidor (ou −/+) muda o nível.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { ACTIVATION_DB_RANGE, DEFAULT_ACTIVATION_DB, rmsToDb } from '@shared/speechGate'
 import { captureErrorText } from '@vendor/renderer/voice/dictation'
 import { HelpButton } from '@/ui/Help'
-import { colors, radius, spacing } from '@/ui/theme'
+import { alpha, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import type { MicSource } from '@/voice/mic'
 
 /** Faixa do medidor (dBFS): a da ativação com uma folga dos dois lados (= desktop). */
@@ -43,6 +43,8 @@ export function MicActivationLevel({
   /** Teste indisponível agora (ex.: chamada em andamento). */
   disabledReason?: string | null
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const [testing, setTesting] = useState(false)
   const [level, setLevel] = useState<number | null>(null)
   const [peak, setPeak] = useState<number | null>(null)
@@ -129,7 +131,7 @@ export function MicActivationLevel({
           accessibilityLabel="Diminuir o nível de ativação"
           testID="mic-activation-minus"
         >
-          <Ionicons name="remove" size={16} color={colors.muted} />
+          <Ionicons name="remove" size={16} color={colors.fg} />
         </Pressable>
         <View
           style={st.meter}
@@ -174,7 +176,7 @@ export function MicActivationLevel({
           accessibilityLabel="Aumentar o nível de ativação"
           testID="mic-activation-plus"
         >
-          <Ionicons name="add" size={16} color={colors.muted} />
+          <Ionicons name="add" size={16} color={colors.fg} />
         </Pressable>
         <Pressable
           onPress={() => {
@@ -213,37 +215,38 @@ export function MicActivationLevel({
   )
 }
 
-const st = StyleSheet.create({
-  wrap: { gap: 6, paddingVertical: 4 },
+const useStyles = makeStyles((c) => ({
+  wrap: { gap: spacing.sm, paddingVertical: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { color: colors.fg, fontSize: 14.5 },
-  value: { color: colors.muted, fontSize: 13, fontFamily: 'monospace' },
+  title: { color: c.fg, fontSize: 16 },
+  value: { color: c.muted, fontSize: 14, fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   stepBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.active
+    backgroundColor: c.hover
   },
   meter: {
     flex: 1,
-    height: 22,
+    height: 24,
     borderRadius: radius.pill,
-    backgroundColor: colors.hover,
+    backgroundColor: c.hover,
     overflow: 'hidden',
     justifyContent: 'center'
   },
   fill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: radius.pill },
-  fillAbove: { backgroundColor: 'rgba(74, 222, 128, 0.7)' },
-  fillBelow: { backgroundColor: 'rgba(110, 110, 120, 0.45)' },
+  // medidor: o tom de sucesso (fala) e o texto esmaecido (abaixo do nível), translúcidos
+  fillAbove: { backgroundColor: alpha(c.success, 70) },
+  fillBelow: { backgroundColor: alpha(c.subtle, 45) },
   peak: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     width: 1,
-    backgroundColor: 'rgba(230,230,234,0.45)'
+    backgroundColor: alpha(c.fg, 45)
   },
   threshold: {
     position: 'absolute',
@@ -251,19 +254,19 @@ const st = StyleSheet.create({
     bottom: 0,
     width: 3,
     marginLeft: -1,
-    backgroundColor: colors.accentStrong
+    backgroundColor: c.accentStrong
   },
   test: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
+    gap: 6,
+    paddingHorizontal: spacing.md,
     height: 32,
     borderRadius: radius.pill,
-    backgroundColor: colors.active
+    backgroundColor: c.hover
   },
-  testOn: { backgroundColor: colors.accent },
-  testText: { color: colors.fg, fontSize: 13, fontWeight: '500' },
-  status: { color: colors.subtle, fontSize: 12 },
-  err: { color: colors.danger, fontSize: 12.5 }
-})
+  testOn: { backgroundColor: c.accent },
+  testText: { color: c.fg, fontSize: 14, fontWeight: '500' },
+  status: { color: c.subtle, fontSize: 13 },
+  err: { color: c.danger, fontSize: 13 }
+}))

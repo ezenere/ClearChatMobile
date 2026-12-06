@@ -1,11 +1,13 @@
-// Tela base: áreas seguras, rolagem que acompanha o teclado (react-native-keyboard-controller — o
-// teclado nunca cobre o campo em foco, também com edge-to-edge) e cabeçalho opcional com voltar.
+// Tela base (DESIGN.md §4): a barra de status e o cabeçalho ficam na moldura (`frame`); o conteúdo vive
+// numa folha (`bg`) com os cantos de cima arredondados, que vai até a borda de baixo (o recuo inferior
+// fica dentro dela). Rolagem que acompanha o teclado (react-native-keyboard-controller — o teclado
+// nunca cobre o campo em foco, também com edge-to-edge) e cabeçalho opcional com voltar.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, spacing } from './theme'
+import { makeStyles, radius, spacing, useTheme } from './theme'
 
 export function Screen({
   children,
@@ -29,6 +31,7 @@ export function Screen({
   contentStyle?: StyleProp<ViewStyle>
   testID?: string
 }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const pad = {
     paddingLeft: Math.max(insets.left, 0) + spacing.xl,
@@ -38,34 +41,32 @@ export function Screen({
     <View style={[styles.content, center && styles.center, contentStyle]}>{children}</View>
   )
   return (
-    <View
-      testID={testID}
-      style={[styles.root, { paddingTop: header ? 0 : insets.top }]}
-      collapsable={false}
-    >
-      {header ? <View style={{ paddingTop: insets.top }}>{header}</View> : null}
-      {scroll ? (
-        <KeyboardAwareScrollView
-          bottomOffset={96}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
-            styles.scroll,
-            pad,
-            { paddingBottom: (footer ? spacing.lg : insets.bottom + spacing.xl) as number }
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {body}
-        </KeyboardAwareScrollView>
-      ) : (
-        <View style={[styles.flex, pad, { paddingBottom: footer ? 0 : insets.bottom }]}>
-          {body}
-        </View>
-      )}
-      {footer ? (
-        // sobe com o teclado (sem faixa vazia: o recuo inferior do botão some junto, BottomBar.tsx)
-        <KeyboardStickyView style={styles.footer}>{footer}</KeyboardStickyView>
-      ) : null}
+    <View testID={testID} style={[styles.root, { paddingTop: insets.top }]} collapsable={false}>
+      {header}
+      <View style={styles.sheet}>
+        {scroll ? (
+          <KeyboardAwareScrollView
+            bottomOffset={96}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.scroll,
+              pad,
+              { paddingBottom: (footer ? spacing.lg : insets.bottom + spacing.xl) as number }
+            ]}
+            showsVerticalScrollIndicator={false}
+          >
+            {body}
+          </KeyboardAwareScrollView>
+        ) : (
+          <View style={[styles.flex, pad, { paddingBottom: footer ? 0 : insets.bottom }]}>
+            {body}
+          </View>
+        )}
+        {footer ? (
+          // sobe com o teclado (sem faixa vazia: o recuo inferior do botão some junto, BottomBar.tsx)
+          <KeyboardStickyView style={styles.footer}>{footer}</KeyboardStickyView>
+        ) : null}
+      </View>
     </View>
   )
 }
@@ -81,13 +82,15 @@ export function ScreenHeader({
   right?: ReactNode
   backLabel?: string
 }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   return (
     <View style={styles.header}>
       <View style={styles.headerSide}>
         {onBack ? (
           <Pressable
             onPress={onBack}
-            hitSlop={12}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={backLabel}
             testID="header-back"
@@ -115,6 +118,7 @@ export function Hero({
   subtitle?: ReactNode
   icon?: ReactNode
 }) {
+  const styles = useStyles()
   return (
     <View style={styles.hero}>
       {icon}
@@ -132,10 +136,17 @@ export function Hero({
   )
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.frame },
+  sheet: {
+    flex: 1,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    overflow: 'hidden'
+  },
   flex: { flex: 1 },
-  scroll: { flexGrow: 1, paddingTop: spacing.lg },
+  scroll: { flexGrow: 1, paddingTop: spacing.xl },
   content: { flexGrow: 1, gap: spacing.lg, width: '100%', maxWidth: 520, alignSelf: 'center' },
   center: { justifyContent: 'center' },
   footer: { alignSelf: 'stretch' },
@@ -146,22 +157,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm
   },
   headerSide: { width: 56, flexDirection: 'row' },
-  headerRight: { justifyContent: 'flex-end', paddingRight: spacing.sm },
+  headerRight: { justifyContent: 'flex-end', paddingRight: spacing.xs },
   back: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center'
   },
   headerTitle: {
     flex: 1,
     textAlign: 'center',
-    color: colors.fg,
+    color: c.fg,
     fontSize: 17,
     fontWeight: '600'
   },
   hero: { gap: spacing.sm, marginBottom: spacing.xs },
-  heroTitle: { color: colors.fg, fontSize: 26, lineHeight: 32, fontWeight: '700' },
-  heroSub: { color: colors.muted, fontSize: 15, lineHeight: 22 }
-})
+  heroTitle: { color: c.fg, fontSize: 28, lineHeight: 34, fontWeight: '700' },
+  heroSub: { color: c.muted, fontSize: 16, lineHeight: 23 }
+}))

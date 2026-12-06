@@ -76,7 +76,7 @@ export async function present(n: ShownNotification): Promise<void> {
       body: n.body,
       subtitle: n.subtitle ?? null,
       data: { ...n.data },
-      color: '#6a4be0',
+      color: '#904fcc', // a cor do tema padrão (Violeta), como no app.json
       autoDismiss: true,
       priority:
         n.channel === CHANNELS.pending.id

@@ -1,66 +1,31 @@
 // Botão com variantes (primário, secundário, fantasma, perigo, aviso), carregando e ícone. `warning`
 // = o estado que pede ação mora no próprio botão ("⚠ Clipes desatualizados · Gerar de novo").
+// Visual: DESIGN.md §5 — raio 12, sem borda, escala .97 ao pressionar.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import type { ComponentProps, ReactNode } from 'react'
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
   type StyleProp,
   type ViewStyle
 } from 'react-native'
-import { colors, radius, spacing } from './theme'
+import { makeStyles, radius, spacing, useTheme, type Colors } from './theme'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost' | 'warning'
 export type IconName = ComponentProps<typeof Ionicons>['name']
 
-const V: Record<
-  ButtonVariant,
-  { bg: string; pressed: string; fg: string; border: string; spinner: string }
-> = {
-  primary: {
-    bg: colors.accent,
-    pressed: '#7c4ee6',
-    fg: colors.onAccent,
-    border: colors.accent,
-    spinner: colors.onAccent
-  },
-  secondary: {
-    bg: colors.elevated,
-    pressed: colors.active,
-    fg: colors.fg,
-    border: colors.borderStrong,
-    spinner: colors.fg
-  },
-  ghost: {
-    bg: 'transparent',
-    pressed: colors.hover,
-    fg: colors.accentStrong,
-    border: 'transparent',
-    spinner: colors.accentStrong
-  },
-  danger: {
-    bg: colors.dangerSoft,
-    pressed: 'rgba(248, 113, 113, 0.2)',
-    fg: colors.danger,
-    border: 'rgba(248, 113, 113, 0.35)',
-    spinner: colors.danger
-  },
-  dangerGhost: {
-    bg: 'transparent',
-    pressed: colors.dangerSoft,
-    fg: colors.danger,
-    border: 'transparent',
-    spinner: colors.danger
-  },
-  warning: {
-    bg: colors.warningSoft,
-    pressed: 'rgba(245, 181, 68, 0.2)',
-    fg: colors.warning,
-    border: 'rgba(245, 181, 68, 0.38)',
-    spinner: colors.warning
+function variants(
+  c: Colors
+): Record<ButtonVariant, { bg: string; pressed: string; fg: string; spinner: string }> {
+  return {
+    primary: { bg: c.accent, pressed: c.accentHover, fg: c.onAccent, spinner: c.onAccent },
+    secondary: { bg: c.hover, pressed: c.active, fg: c.fg, spinner: c.fg },
+    ghost: { bg: 'transparent', pressed: c.hover, fg: c.muted, spinner: c.muted },
+    danger: { bg: c.dangerSoft, pressed: c.active, fg: c.danger, spinner: c.danger },
+    dangerGhost: { bg: 'transparent', pressed: c.dangerSoft, fg: c.danger, spinner: c.danger },
+    warning: { bg: c.warningSoft, pressed: c.active, fg: c.warning, spinner: c.warning }
   }
 }
 
@@ -94,12 +59,14 @@ export function Button({
   testID,
   accessibilityHint
 }: ButtonProps) {
-  const v = V[variant]
+  const styles = useStyles()
+  const { colors } = useTheme()
+  const v = variants(colors)[variant]
   // aviso com ação: ⚠ quando não vem outro ícone
   if (variant === 'warning' && !icon) icon = 'warning-outline'
   const inactive = disabled || loading
-  const h = size === 'sm' ? 38 : 50
-  const fs = size === 'sm' ? 14 : 16
+  const sm = size === 'sm'
+  const fs = sm ? 14 : 16
   return (
     <Pressable
       testID={testID}
@@ -112,12 +79,13 @@ export function Button({
       style={({ pressed }) => [
         styles.base,
         {
-          height: h,
-          paddingHorizontal: size === 'sm' ? spacing.md : spacing.lg,
+          height: sm ? 36 : 48,
+          borderRadius: sm ? 10 : radius.md,
+          paddingHorizontal: sm ? spacing.md : spacing.lg,
           backgroundColor: pressed ? v.pressed : v.bg,
-          borderColor: v.border,
           alignSelf: full ? 'stretch' : 'flex-start',
-          opacity: disabled && !loading ? 0.45 : 1
+          opacity: disabled && !loading ? 0.42 : 1,
+          transform: [{ scale: pressed ? 0.97 : 1 }]
         },
         style
       ]}
@@ -126,12 +94,14 @@ export function Button({
         {loading ? (
           <ActivityIndicator size="small" color={v.spinner} />
         ) : icon ? (
-          <Ionicons name={icon} size={fs + 2} color={v.fg} />
+          <Ionicons name={icon} size={sm ? 16 : 18} color={v.fg} />
         ) : null}
         <Text numberOfLines={1} style={[styles.text, { color: v.fg, fontSize: fs }]}>
           {title}
         </Text>
-        {iconRight && !loading ? <Ionicons name={iconRight} size={fs + 2} color={v.fg} /> : null}
+        {iconRight && !loading ? (
+          <Ionicons name={iconRight} size={sm ? 16 : 18} color={v.fg} />
+        ) : null}
       </View>
     </Pressable>
   )
@@ -153,6 +123,8 @@ export function TextButton({
   disabled?: boolean
   icon?: IconName
 }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
   const color =
     tone === 'accent' ? colors.accentStrong : tone === 'danger' ? colors.danger : colors.muted
   return (
@@ -164,23 +136,85 @@ export function TextButton({
       disabled={disabled}
       onPress={onPress}
       hitSlop={8}
-      style={({ pressed }) => [styles.link, { opacity: disabled ? 0.45 : pressed ? 0.6 : 1 }]}
+      style={({ pressed }) => [styles.link, { opacity: disabled ? 0.42 : pressed ? 0.6 : 1 }]}
     >
-      {icon ? <Ionicons name={icon} size={15} color={color} /> : null}
+      {icon ? <Ionicons name={icon} size={16} color={color} /> : null}
       <Text style={[styles.linkText, { color }]}>{title}</Text>
     </Pressable>
   )
 }
 
-const styles = StyleSheet.create({
+/**
+ * Botão só de ícone: pílula de 40 (sm 32), ícone `fg` (ou `subtle` com `muted`), pressionado `hover`.
+ * `tone="danger"` = ícone vermelho; `active` = fundo `active` (aberto/ligado).
+ */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  size = 'md',
+  muted,
+  tone,
+  active,
+  disabled,
+  color,
+  testID,
+  hitSlop = 6,
+  style
+}: {
+  icon: IconName
+  /** Nome acessível (obrigatório: o botão não tem texto). */
+  label: string
+  onPress?: () => void
+  size?: 'md' | 'sm'
+  muted?: boolean
+  tone?: 'danger'
+  active?: boolean
+  disabled?: boolean
+  /** Cor do ícone (sobrepõe `muted`/`tone`). */
+  color?: string
+  testID?: string
+  hitSlop?: number
+  style?: StyleProp<ViewStyle>
+}) {
+  const { colors } = useTheme()
+  const d = size === 'sm' ? 32 : 40
+  const fg = color ?? (tone === 'danger' ? colors.danger : muted ? colors.subtle : colors.fg)
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={hitSlop}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, selected: !!active }}
+      style={({ pressed }) => [
+        {
+          width: d,
+          height: d,
+          borderRadius: d / 2,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor:
+            pressed || active ? (active ? colors.active : colors.hover) : 'transparent',
+          opacity: disabled ? 0.42 : 1
+        },
+        style
+      ]}
+    >
+      <Ionicons name={icon} size={size === 'sm' ? 18 : 22} color={fg} />
+    </Pressable>
+  )
+}
+
+const useStyles = makeStyles(() => ({
   base: {
-    borderRadius: radius.md,
-    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center'
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  text: { fontWeight: '600', letterSpacing: 0.1 },
+  text: { fontWeight: '500' },
   link: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -188,5 +222,5 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     alignSelf: 'center'
   },
-  linkText: { fontSize: 14.5, fontWeight: '500' }
-})
+  linkText: { fontSize: 15, fontWeight: '500' }
+}))

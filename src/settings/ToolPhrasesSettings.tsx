@@ -3,7 +3,7 @@
 // "Restaurar padrão") — = `ToolPhrasesSettings.tsx` do desktop. A frase sai na 1ª tool do turno —
 // clipe pré-gerado (`TOOL_<n>`, "Gerar clipes") ou síntese ao vivo sem ele.
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import {
   DEFAULT_TOOL_PHRASE_POOL,
@@ -18,9 +18,10 @@ import {
   TOOL_PHRASE_CATEGORY_LABELS
 } from '@vendor/renderer/voice/toolPhrases'
 import { TextButton } from '@/ui/Button'
-import { Card, ToggleRow } from '@/ui/Card'
+import { ToggleRow } from '@/ui/Card'
 import { Chip } from '@/ui/Help'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
+import { Group } from './config/common'
 import { Multiline } from './ui'
 
 /** Frases de uma categoria (na ordem do pool). */
@@ -37,6 +38,7 @@ function CategoryField({
   pool: readonly ToolPhrase[]
   onCommit: (pool: ToolPhrase[] | null) => void
 }) {
+  const st = useStyles()
   const lines = linesOf(pool, cat)
   const [draft, setDraft] = useState<string | null>(null)
   const commit = () => {
@@ -70,13 +72,15 @@ export function ToolPhrasesSettings({
   value: VoiceToolPhrases | null | undefined
   onChange: (next: VoiceToolPhrases) => void
 }) {
+  const st = useStyles()
+  const { colors } = useTheme()
   const tp = value ?? DEFAULT_TOOL_PHRASES
   const pool = tp.pool ?? DEFAULT_TOOL_PHRASE_POOL
   const [open, setOpen] = useState(false)
   const set = (patch: Partial<VoiceToolPhrases>) => onChange({ ...tp, ...patch })
   return (
     <View style={{ gap: spacing.sm }} testID="voice-call-tool-phrases">
-      <Card>
+      <Group>
         <ToggleRow
           title="Frases de ferramenta"
           help={
@@ -86,7 +90,7 @@ export function ToolPhrasesSettings({
           onChange={(enabled) => set({ enabled })}
           testID="voice-call-tool-phrases-toggle"
         />
-      </Card>
+      </Group>
       {tp.enabled ? (
         <>
           <Pressable
@@ -97,39 +101,38 @@ export function ToolPhrasesSettings({
           >
             <Ionicons
               name={open ? 'chevron-down' : 'chevron-forward'}
-              size={14}
-              color={colors.muted}
+              size={16}
+              color={colors.subtle}
             />
             <Text style={st.expandText}>Editar as frases</Text>
           </Pressable>
           {open ? (
-            <Card>
-              <View style={{ gap: spacing.md }} testID="voice-call-tool-phrases-pools">
-                {tp.pool ? (
-                  <View style={st.custom}>
-                    <Chip
-                      label="personalizadas"
-                      detail="Gere os clipes de novo depois de editar — sem eles, as frases são sintetizadas na hora."
-                      testID="voice-call-tool-phrases-custom"
-                    />
-                    <View style={{ flex: 1 }} />
-                    <TextButton
-                      title="Restaurar padrão"
-                      onPress={() => set({ pool: null })}
-                      testID="voice-call-tool-phrases-reset"
-                    />
-                  </View>
-                ) : null}
-                {TOOL_PHRASE_CATEGORIES.map((cat) => (
-                  <CategoryField
-                    key={`${cat}-${tp.pool ? 'custom' : 'default'}`}
-                    cat={cat}
-                    pool={pool}
-                    onCommit={(next) => set({ pool: next })}
+            // textos longos: rótulo acima do campo, soltos na página (sem campo dentro de cartão)
+            <View style={st.pools} testID="voice-call-tool-phrases-pools">
+              {tp.pool ? (
+                <View style={st.custom}>
+                  <Chip
+                    label="personalizadas"
+                    detail="Gere os clipes de novo depois de editar — sem eles, as frases são sintetizadas na hora."
+                    testID="voice-call-tool-phrases-custom"
                   />
-                ))}
-              </View>
-            </Card>
+                  <View style={{ flex: 1 }} />
+                  <TextButton
+                    title="Restaurar padrão"
+                    onPress={() => set({ pool: null })}
+                    testID="voice-call-tool-phrases-reset"
+                  />
+                </View>
+              ) : null}
+              {TOOL_PHRASE_CATEGORIES.map((cat) => (
+                <CategoryField
+                  key={`${cat}-${tp.pool ? 'custom' : 'default'}`}
+                  cat={cat}
+                  pool={pool}
+                  onCommit={(next) => set({ pool: next })}
+                />
+              ))}
+            </View>
           ) : null}
         </>
       ) : null}
@@ -137,9 +140,18 @@ export function ToolPhrasesSettings({
   )
 }
 
-const st = StyleSheet.create({
-  cat: { color: colors.fg, fontSize: 13.5 },
-  expand: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
-  expandText: { color: colors.muted, fontSize: 13.5 },
+const useStyles = makeStyles((c) => ({
+  // rótulo do texto longo (= FieldLabel: 13/500 subtle)
+  cat: { color: c.subtle, fontSize: 13, fontWeight: '500', marginLeft: 4 },
+  pools: { gap: spacing.lg },
+  expand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: spacing.sm,
+    marginLeft: 4,
+    alignSelf: 'flex-start'
+  },
+  expandText: { color: c.muted, fontSize: 15, fontWeight: '500' },
   custom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm }
-})
+}))

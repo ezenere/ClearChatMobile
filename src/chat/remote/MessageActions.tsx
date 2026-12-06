@@ -4,7 +4,7 @@
 // do caminho, tentar de novo / compactar e tentar de novo.
 import * as Clipboard from 'expo-clipboard'
 import { useState } from 'react'
-import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { Text, TextInput, View } from 'react-native'
 import { isBranchEditable } from '@shared/branches'
 import { contentText } from '@shared/attachments'
 import type { ApiMessage, ContentPart, StoredMessage } from '@shared/types'
@@ -12,7 +12,7 @@ import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors } from '@/ui/theme'
+import { makeStyles, radius, spacing } from '@/ui/theme'
 
 /** Texto editável da mensagem (só o que o usuário/modelo escreveu; anexos e skills ficam). */
 export function editableText(m: ApiMessage): string {
@@ -70,6 +70,7 @@ export function MessageActionsSheet({
   onClose: () => void
   h: MessageActionHandlers
 }) {
+  const st = useStyles()
   const toast = useToast()
   const [editing, setEditing] = useState<{ msg: StoredMessage; branch: boolean } | null>(null)
   const [draft, setDraft] = useState('')
@@ -273,19 +274,21 @@ export function MessageActionsSheet({
   )
 }
 
-const st = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // campo de edição (= TextField): `control`, raio 12, borda 1 `borderStrong`, texto 16/22
   input: {
-    color: colors.fg,
-    fontSize: 15,
-    lineHeight: 21,
+    color: c.fg,
+    fontSize: 16,
+    lineHeight: 22,
     minHeight: 120,
     maxHeight: 320,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 12,
-    padding: 12,
+    borderColor: c.borderStrong,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
     margin: 4,
-    backgroundColor: colors.bg
+    backgroundColor: c.control
   },
-  select: { color: colors.fg, fontSize: 15, lineHeight: 22 }
-})
+  select: { color: c.fg, fontSize: 16, lineHeight: 24 }
+}))

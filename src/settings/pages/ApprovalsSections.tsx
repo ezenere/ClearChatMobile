@@ -6,8 +6,8 @@
 // Cada parte é uma subpágina de Configurações → Aprovações (um grupo de itens, "Neste celular",
 // Smart-Approve, uma lista) — árvore em `@/settings/global/tree`.
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Fragment, useState } from 'react'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import {
   APPROVAL_ITEM_GROUPS,
   APPROVAL_LISTS_SETTING,
@@ -37,8 +37,9 @@ import { readAt, settings, useSettingsVersion } from '@/settings/react'
 import { Multiline, Segmented, SubLabel } from '@/settings/ui'
 import { Button, TextButton } from '@/ui/Button'
 import { Card, ToggleRow } from '@/ui/Card'
+import { Group, GroupDivider } from '@/settings/config/common'
 import { Chip, HelpButton } from '@/ui/Help'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 function read(): ApprovalSettings & { providers: ReturnType<typeof settings.providers> } {
   return {
@@ -74,6 +75,7 @@ export function readApprovals(): ApprovalSettings {
 }
 
 export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
+  const st = useStyles()
   const version = useSettingsVersion()
   const a = readAt(version, read)
   const loc = useLocationPrefs()
@@ -92,41 +94,37 @@ export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
       {APPROVAL_ITEM_GROUPS.filter(
         (g) => part.kind === 'group' && approvalGroupId(g.title) === part.id
       ).map((g) => (
-        <View key={g.title} style={{ gap: spacing.sm }}>
-          <Card>
-            <View style={{ gap: spacing.md }}>
-              {g.items.map((item: ApprovalItem) => (
-                <View key={item} style={{ gap: 6 }}>
-                  <View style={st.itemHead}>
-                    <Text style={st.itemTitle}>{ITEM_LABEL[item]}</Text>
-                    <HelpButton title={ITEM_LABEL[item]} testID={`global-mode-${item}-help`}>
-                      {APPROVAL_MODES.map(
-                        (m) => `${modeLabel(item, m)}: ${modeHint(item, m)}`
-                      ).join('\n\n')}
-                    </HelpButton>
-                    {MOBILE_TOOLS.includes(ITEM_TOOL[item]) ? (
-                      <Chip label="também no celular" tone="accent" />
-                    ) : null}
-                    <View style={{ flex: 1 }} />
-                  </View>
-                  <Segmented
-                    options={APPROVAL_MODES.map((m) => ({ value: m, label: modeLabel(item, m) }))}
-                    value={a.modes[item]}
-                    onChange={(m) =>
-                      settings.setSetting(APPROVAL_MODES_SETTING, { ...a.modes, [item]: m })
-                    }
-                    testID={`global-mode-${item}`}
-                  />
-                </View>
-              ))}
+        <Group key={g.title} stack>
+          {g.items.map((item: ApprovalItem) => (
+            <View key={item} style={{ gap: spacing.sm }}>
+              <View style={st.itemHead}>
+                <Text style={st.itemTitle}>{ITEM_LABEL[item]}</Text>
+                <HelpButton title={ITEM_LABEL[item]} testID={`global-mode-${item}-help`}>
+                  {APPROVAL_MODES.map((m) => `${modeLabel(item, m)}: ${modeHint(item, m)}`).join(
+                    '\n\n'
+                  )}
+                </HelpButton>
+                {MOBILE_TOOLS.includes(ITEM_TOOL[item]) ? (
+                  <Chip label="também no celular" tone="accent" />
+                ) : null}
+                <View style={{ flex: 1 }} />
+              </View>
+              <Segmented
+                options={APPROVAL_MODES.map((m) => ({ value: m, label: modeLabel(item, m) }))}
+                value={a.modes[item]}
+                onChange={(m) =>
+                  settings.setSetting(APPROVAL_MODES_SETTING, { ...a.modes, [item]: m })
+                }
+                testID={`global-mode-${item}`}
+              />
             </View>
-          </Card>
-        </View>
+          ))}
+        </Group>
       ))}
       {part.kind === 'phone' ? (
         <>
-          <Card>
-            <View style={{ gap: 6 }}>
+          <Group stack>
+            <View style={{ gap: spacing.sm }}>
               <View style={st.itemHead}>
                 <Text style={st.itemTitle}>Localização</Text>
                 <HelpButton title="Localização" testID="location-approval-help">
@@ -134,7 +132,9 @@ export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
                     .map((v) => `${LOCATION_APPROVAL_LABEL[v]}: ${LOCATION_APPROVAL_HINT[v]}.`)
                     .join('\n\n')}
                 </HelpButton>
-                <Chip label="só neste aparelho" />
+                <View>
+                  <Chip label="só neste aparelho" />
+                </View>
                 <View style={{ flex: 1 }} />
                 <TextButton
                   title="Precisão"
@@ -153,12 +153,12 @@ export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
                 testID="location-approval-mode"
               />
             </View>
-          </Card>
+          </Group>
         </>
       ) : null}
       {part.kind === 'smart' ? (
         <>
-          <Card>
+          <Group>
             <ToggleRow
               title="Aceitar edições dentro da raiz do chat"
               help="write_file/edit_file dentro da raiz rodam sem perguntar e sem o juiz (caminhos protegidos continuam perguntando)."
@@ -166,7 +166,7 @@ export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
               onChange={(acceptEditsInRoot) => setSmart({ acceptEditsInRoot })}
               testID="smart-accept-edits"
             />
-          </Card>
+          </Group>
           <SubLabel help="Vai para o juiz do Smart-Approve de todos os chats, exatamente como está escrita.">
             Descrição do ambiente
           </SubLabel>
@@ -178,7 +178,7 @@ export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
             placeholder="Ex.: Notebook pessoal (Linux). Projetos em ~/dev; o servidor de produção é acessado por ssh prod."
             minHeight={90}
           />
-          <Card>
+          <Group>
             <ToggleRow
               title="Coleta automática de contexto"
               help="Um modelo resume o que você pediu e permitiu, para o juiz decidir melhor (só age com modelo escolhido e algum item em Smart-Approve)."
@@ -186,7 +186,7 @@ export function ApprovalsSections({ part }: { part: ApprovalsPart }) {
               onChange={(enabled) => setSmart({ capture: { ...a.smart.capture, enabled } })}
               testID="smart-capture"
             />
-          </Card>
+          </Group>
           {a.smart.capture.enabled ? (
             <ModelField
               providers={a.providers}
@@ -252,34 +252,49 @@ function ListEditor({
     setText('')
     setError(null)
   }
+  const st = useStyles()
+  const { colors } = useTheme()
   const warn = item !== 'pages' && text.trim() ? broadPatternWarning(text.trim()) : null
+  const shownEntries = entries.map((e, i) => ({ e, i })).filter(({ i }) => editing !== i)
   return (
     <Card padded={false} testID={`list-${item}-${list}`}>
       <View style={st.listHead}>
         <Ionicons
           name={allow ? 'checkmark-circle-outline' : 'ban-outline'}
-          size={16}
+          size={18}
           color={allow ? colors.success : colors.danger}
         />
         <Text style={st.listTitle}>{allow ? 'Whitelist' : 'Blacklist'}</Text>
         <Text style={st.count}>
           {entries.length} {entries.length === 1 ? 'entrada' : 'entradas'}
         </Text>
-        <TextButton
-          title="Adicionar"
-          icon="add"
-          onPress={() => {
-            setEditing('new')
-            setText('')
-            setError(null)
-          }}
-          testID={`list-add-${list}`}
-        />
+        {/* o Button `full={false}` alinha no topo da linha: a View centraliza */}
+        <View>
+          <Button
+            title="Adicionar"
+            icon="add"
+            variant="secondary"
+            size="sm"
+            full={false}
+            onPress={() => {
+              setEditing('new')
+              setText('')
+              setError(null)
+            }}
+            testID={`list-add-${list}`}
+          />
+        </View>
       </View>
-      {entries.length === 0 && editing !== 'new' ? <Text style={st.empty}>Vazia.</Text> : null}
-      {entries.map((e, i) =>
-        editing === i ? null : (
-          <View key={`${e}-${i}`} style={st.entry}>
+      {entries.length === 0 && editing !== 'new' ? (
+        <>
+          <GroupDivider />
+          <Text style={st.empty}>Vazia.</Text>
+        </>
+      ) : null}
+      {shownEntries.map(({ e, i }) => (
+        <Fragment key={`${e}-${i}`}>
+          <GroupDivider />
+          <View style={st.entry}>
             <Text style={st.entryText} numberOfLines={2} testID="list-entry">
               {e}
             </Text>
@@ -291,103 +306,120 @@ function ListEditor({
               }}
               hitSlop={8}
               accessibilityLabel={`Editar ${e}`}
+              style={({ pressed }) => [st.iconBtn, pressed && { backgroundColor: colors.hover }]}
             >
-              <Ionicons name="pencil-outline" size={16} color={colors.subtle} />
+              <Ionicons name="pencil-outline" size={18} color={colors.subtle} />
             </Pressable>
             <Pressable
               onPress={() => save(entries.filter((_, k) => k !== i))}
               hitSlop={8}
               accessibilityLabel={`Remover ${e}`}
               testID={`list-remove-${e}`}
+              style={({ pressed }) => [st.iconBtn, pressed && { backgroundColor: colors.hover }]}
             >
               <Ionicons name="close" size={18} color={colors.subtle} />
             </Pressable>
           </View>
-        )
-      )}
+        </Fragment>
+      ))}
       {editing !== null ? (
-        <View style={st.editor}>
-          <TextInput
-            testID={`list-input-${list}`}
-            value={text}
-            onChangeText={(v) => {
-              setText(v)
-              setError(null)
-            }}
-            autoFocus
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={
-              item === 'pages' ? 'github.com, *.github.com ou https://…' : 'git status, npm run *'
-            }
-            placeholderTextColor={colors.faint}
-            onSubmitEditing={commit}
-            style={st.input}
-          />
-          {error ? <Text style={[st.hint, { color: colors.danger }]}>{error}</Text> : null}
-          {warn && !error ? <Text style={[st.hint, { color: colors.warning }]}>{warn}</Text> : null}
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-            <Button
-              title="Cancelar"
-              variant="secondary"
-              size="sm"
-              full={false}
-              style={{ flex: 1 }}
-              onPress={() => {
-                setEditing(null)
+        <>
+          <GroupDivider />
+          <View style={st.editor}>
+            <TextInput
+              testID={`list-input-${list}`}
+              value={text}
+              onChangeText={(v) => {
+                setText(v)
                 setError(null)
               }}
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={
+                item === 'pages' ? 'github.com, *.github.com ou https://…' : 'git status, npm run *'
+              }
+              placeholderTextColor={colors.faint}
+              selectionColor={colors.accentStrong}
+              cursorColor={colors.accentStrong}
+              onSubmitEditing={commit}
+              style={st.input}
             />
-            <Button
-              title={editing === 'new' ? 'Adicionar' : 'Salvar'}
-              size="sm"
-              full={false}
-              style={{ flex: 1 }}
-              disabled={!text.trim()}
-              onPress={commit}
-              testID={`list-save-${list}`}
-            />
+            {error ? <Text style={[st.hint, { color: colors.danger }]}>{error}</Text> : null}
+            {warn && !error ? (
+              <Text style={[st.hint, { color: colors.warning }]}>{warn}</Text>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <Button
+                title="Cancelar"
+                variant="secondary"
+                size="sm"
+                full={false}
+                style={{ flex: 1 }}
+                onPress={() => {
+                  setEditing(null)
+                  setError(null)
+                }}
+              />
+              <Button
+                title={editing === 'new' ? 'Adicionar' : 'Salvar'}
+                size="sm"
+                full={false}
+                style={{ flex: 1 }}
+                disabled={!text.trim()}
+                onPress={commit}
+                testID={`list-save-${list}`}
+              />
+            </View>
           </View>
-        </View>
+        </>
       ) : null}
     </Card>
   )
 }
 
-const st = StyleSheet.create({
-  itemHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  itemTitle: { color: colors.fg, fontSize: 14.5, fontWeight: '500' },
-  hint: { color: colors.subtle, fontSize: 12, lineHeight: 16 },
+const useStyles = makeStyles((c) => ({
+  itemHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  itemTitle: { color: c.fg, fontSize: 16 },
+  hint: { color: c.subtle, fontSize: 13, lineHeight: 18, marginLeft: 4 },
   listHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: spacing.md,
-    paddingTop: 4
+    gap: 10,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.md,
+    minHeight: 56
   },
-  listTitle: { color: colors.fg, fontSize: 14, fontWeight: '600' },
-  count: { flex: 1, color: colors.subtle, fontSize: 12 },
-  empty: { color: colors.faint, fontSize: 12.5, paddingHorizontal: spacing.md, paddingBottom: 12 },
+  listTitle: { color: c.fg, fontSize: 16, fontWeight: '500' },
+  count: { flex: 1, color: c.subtle, fontSize: 13 },
+  empty: { color: c.subtle, fontSize: 14, paddingHorizontal: spacing.lg, paddingVertical: 14 },
   entry: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 9,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border
+    gap: 4,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.sm,
+    paddingVertical: 6,
+    minHeight: 52
   },
-  entryText: { flex: 1, color: colors.fg, fontSize: 13.5, fontFamily: 'monospace' },
-  editor: { padding: spacing.md, gap: spacing.sm },
+  entryText: { flex: 1, color: c.fg, fontSize: 14, fontFamily: 'monospace', marginRight: 4 },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  editor: { padding: spacing.lg, gap: spacing.sm },
+  // campo dentro do grupo: `hover`, sem borda
   input: {
-    color: colors.fg,
-    fontSize: 14,
+    color: c.fg,
+    fontSize: 15,
     fontFamily: 'monospace',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.elevated
+    backgroundColor: c.hover
   }
-})
+}))

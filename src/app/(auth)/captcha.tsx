@@ -10,10 +10,11 @@ import { captchaBroker } from '@/account/native'
 import { TextButton } from '@/ui/Button'
 import { Banner, Spinner } from '@/ui/Card'
 import { Screen, ScreenHeader } from '@/ui/Screen'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing } from '@/ui/theme'
 
 export default function Captcha() {
   const router = useRouter()
+  const styles = useStyles()
   const [req] = useState(() => captchaBroker.pending())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -93,22 +94,21 @@ export default function Captcha() {
   )
 }
 
-const styles = StyleSheet.create({
+// a página do captcha num bloco `surface` raio 16 sem borda (DESIGN.md §5)
+const useStyles = makeStyles((c) => ({
   content: { paddingTop: spacing.md, gap: spacing.md },
   web: {
     flex: 1,
     minHeight: 420,
-    borderRadius: 14,
+    borderRadius: radius.lg,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
+    backgroundColor: c.surface
   },
-  webview: { flex: 1, backgroundColor: colors.surface },
+  webview: { flex: 1, backgroundColor: c.surface },
   loading: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface
+    backgroundColor: c.surface
   }
-})
+}))

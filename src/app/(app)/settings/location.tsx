@@ -2,7 +2,7 @@
 // do sistema (com atalho para as configurações quando negada), precisão (Aproximada/Exata) e a
 // aprovação das tools get_location/nearby_places nos chats executados aqui.
 import { useCallback, useEffect, useState } from 'react'
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native'
+import { AppState, Platform, Text, View } from 'react-native'
 import { useLocationPrefs } from '@/location/react'
 import {
   locationPrefs,
@@ -23,7 +23,7 @@ import { Button } from '@/ui/Button'
 import { Banner, Card, StatusPill } from '@/ui/Card'
 import { HelpButton } from '@/ui/Help'
 import { useToast } from '@/ui/Toast'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles } from '@/ui/theme'
 
 const ios = Platform.OS === 'ios'
 
@@ -49,6 +49,7 @@ function pillOf(v: PermissionView | null): {
 
 export default function LocationSettings() {
   const toast = useToast()
+  const st = useStyles()
   const prefs = useLocationPrefs()
   const [perm, setPerm] = useState<PermissionView | null>(null)
   const [asking, setAsking] = useState(false)
@@ -124,7 +125,7 @@ export default function LocationSettings() {
           <StatusPill testID="location-status" tone={pill.tone} label={pill.label} />
         </View>
         {perm?.kind === 'undetermined' || (perm?.kind === 'denied' && perm.canAskAgain) ? (
-          <View style={{ marginTop: spacing.sm, alignItems: 'flex-start' }}>
+          <View style={st.action}>
             <Button
               title="Permitir agora"
               size="sm"
@@ -137,7 +138,7 @@ export default function LocationSettings() {
           </View>
         ) : null}
         {perm?.kind === 'granted' || perm?.kind === 'services-off' ? (
-          <View style={{ marginTop: spacing.sm, alignItems: 'flex-start' }}>
+          <View style={st.action}>
             <Button
               title="Abrir configurações do sistema"
               size="sm"
@@ -201,7 +202,8 @@ export default function LocationSettings() {
   )
 }
 
-const st = StyleSheet.create({
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statusTitle: { color: colors.fg, fontSize: 14.5, fontWeight: '500' }
-})
+const useStyles = makeStyles((c) => ({
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 },
+  statusTitle: { color: c.fg, fontSize: 16 },
+  action: { alignItems: 'flex-start' }
+}))

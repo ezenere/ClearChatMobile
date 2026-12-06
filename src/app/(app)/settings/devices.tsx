@@ -4,7 +4,7 @@
 // este = sair da conta.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { RefreshControl, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { describeError } from '@/account/errors'
@@ -16,11 +16,12 @@ import { RenameDialog } from '@/settings/RenameDialog'
 import { Row } from '@/settings/ui'
 import { HelpButton } from '@/ui/Help'
 import { TextButton } from '@/ui/Button'
-import { Banner, Card, Divider, Spinner } from '@/ui/Card'
+import { Banner, Spinner } from '@/ui/Card'
+import { Group } from '@/settings/config/common'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { ScreenHeader } from '@/ui/Screen'
 import { useToast } from '@/ui/Toast'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { AccountRequired } from '@/settings/AccountRequired'
 
 const CLIENT: Record<string, string> = { desktop: 'computador', mobile: 'celular', web: 'site' }
@@ -63,6 +64,8 @@ function Devices() {
   const router = useRouter()
   const toast = useToast()
   const insets = useSafeAreaInsets()
+  const st = useStyles()
+  const { colors } = useTheme()
   const [list, setList] = useState<DeviceRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -105,62 +108,64 @@ function Devices() {
           </HelpButton>
         }
       />
-      <ScrollView
-        contentContainerStyle={[st.body, { paddingBottom: insets.bottom + spacing.xl }]}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true)
-              void load().finally(() => setRefreshing(false))
-            }}
-            tintColor={colors.accentStrong}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.elevated}
-          />
-        }
-      >
-        {error ? <Banner tone="danger">{error}</Banner> : null}
-        {revoke.error ? <Banner tone="danger">{revoke.error}</Banner> : null}
-        {!list && !error ? <Spinner label="Carregando…" /> : null}
-        {list ? (
-          <Card padded={false}>
-            {sorted.map((d, i) => (
-              <View key={d.id}>
-                {i ? <Divider /> : null}
-                <Row
-                  testID={`device-${d.current ? 'current' : d.id}`}
-                  left={
-                    <View>
-                      <Ionicons name={deviceIcon(d)} size={22} color={colors.muted} />
-                      <View
-                        style={[
-                          st.dot,
-                          { backgroundColor: d.online ? colors.success : colors.faint }
-                        ]}
-                      />
-                    </View>
-                  }
-                  title={d.name}
-                  badge={d.current ? 'este aparelho' : null}
-                  subtitle={`${d.platform} · ${CLIENT[d.client] ?? d.client}${d.app_version ? ` ${d.app_version}` : ''} · ${seen(d)}${d.push ? ' · notificações ativas' : ''}`}
-                  onPress={() => setRenaming(d)}
-                  right={
-                    d.current ? null : (
-                      <TextButton
-                        title="Desconectar"
-                        tone="danger"
-                        onPress={() => setRevoking(d)}
-                        testID={`device-revoke-${d.id}`}
-                      />
-                    )
-                  }
-                />
-              </View>
-            ))}
-          </Card>
-        ) : null}
-      </ScrollView>
+      <View style={st.sheet}>
+        <ScrollView
+          contentContainerStyle={[st.body, { paddingBottom: insets.bottom + spacing.xl }]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true)
+                void load().finally(() => setRefreshing(false))
+              }}
+              tintColor={colors.accentStrong}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.elevated}
+            />
+          }
+        >
+          {error ? <Banner tone="danger">{error}</Banner> : null}
+          {revoke.error ? <Banner tone="danger">{revoke.error}</Banner> : null}
+          {!list && !error ? <Spinner label="Carregando…" /> : null}
+          {list ? (
+            <Group bare icon>
+              {sorted.map((d) => (
+                <View key={d.id}>
+                  <Row
+                    testID={`device-${d.current ? 'current' : d.id}`}
+                    left={
+                      <View style={st.tile}>
+                        <Ionicons name={deviceIcon(d)} size={18} color={colors.subtle} />
+                        <View
+                          style={[
+                            st.dot,
+                            { backgroundColor: d.online ? colors.success : colors.faint }
+                          ]}
+                        />
+                      </View>
+                    }
+                    title={d.name}
+                    badge={d.current ? 'este aparelho' : null}
+                    subtitle={`${d.platform} · ${CLIENT[d.client] ?? d.client}${d.app_version ? ` ${d.app_version}` : ''} · ${seen(d)}${d.push ? ' · notificações ativas' : ''}`}
+                    onPress={() => setRenaming(d)}
+                    right={
+                      d.current ? null : (
+                        <TextButton
+                          title="Desconectar"
+                          tone="danger"
+                          onPress={() => setRevoking(d)}
+                          testID={`device-revoke-${d.id}`}
+                        />
+                      )
+                    }
+                  />
+                </View>
+              ))}
+            </Group>
+          ) : null}
+        </ScrollView>
+      </View>
       {renaming ? (
         <RenameDialog
           title={renaming.current ? 'Nome deste aparelho' : `Renomear “${renaming.name}”`}
@@ -195,17 +200,33 @@ function Devices() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  body: { padding: spacing.xl, gap: spacing.md },
+// moldura (cabeçalho) + folha com a lista (= SettingsScreen, com puxar para atualizar)
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.frame },
+  sheet: {
+    flex: 1,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    overflow: 'hidden'
+  },
+  body: { paddingHorizontal: spacing.xl, paddingTop: spacing.xl, gap: spacing.md },
+  tile: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: c.hover,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   dot: {
     position: 'absolute',
     right: -2,
     bottom: -2,
-    width: 9,
-    height: 9,
+    width: 10,
+    height: 10,
     borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: colors.surface
+    borderWidth: 2,
+    borderColor: c.surface
   }
-})
+}))

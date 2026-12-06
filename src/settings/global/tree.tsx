@@ -10,6 +10,7 @@ import {
   ITEM_LABEL,
   modeLabel
 } from '@shared/approvalPolicy'
+import { APPEARANCE_MODES, THEME_COLORS } from '@shared/appearance'
 import { DEFAULT_SYSTEM_PROMPT } from '@shared/defaults'
 import { MEMORY_CATEGORIES } from '@shared/memory'
 import { PLACES_PROVIDER_META, WEATHER_PROVIDER_META } from '@shared/mapsSettings'
@@ -42,6 +43,7 @@ import {
 } from '../pages/DefaultsSections'
 import { BARGE_HELP, CALL_HELP, VOICE_HELP, VoiceSections } from '../pages/VoiceSections'
 import { WEB_HELP, WebSections } from '../pages/WebSections'
+import { useTheme, type AppearanceSettings } from '@/ui/theme'
 import type { SettingsNode } from '../tree/TreePage'
 
 /** Resumos da tela inicial (o que cada página tem agora). */
@@ -109,6 +111,8 @@ export interface GlobalCtx {
   v: VoiceSettings
   providerName: (id: string | null | undefined) => string | null
   barge: boolean
+  /** Resumo da Aparência (deste aparelho). */
+  appearance: string
 }
 
 export function useGlobalCtx(): GlobalCtx {
@@ -116,6 +120,7 @@ export function useGlobalCtx(): GlobalCtx {
   const version = useSettingsVersion()
   const push = usePushPrefs()
   const loc = useLocationPrefs()
+  const { appearance } = useTheme()
   const data = readAt(version, () => ({
     sum: settingsSummary(),
     a: readApprovals(),
@@ -132,6 +137,7 @@ export function useGlobalCtx(): GlobalCtx {
     v: data.v,
     providerName: (id) => (id ? (data.providers.find((p) => p.id === id)?.name ?? null) : null),
     barge: bargeInEnabled(),
+    appearance: appearanceSummary(appearance),
     device: s.device?.name ?? null,
     notif: local
       ? 'Precisa de uma conta'
@@ -143,6 +149,15 @@ export function useGlobalCtx(): GlobalCtx {
 }
 
 const onOff = (on: boolean, m = 'ligado', f = 'desligado') => (on ? m : f)
+
+/** "Escuro · Violeta" (a aparência é deste aparelho: vem do tema, não do sync). */
+function appearanceSummary(a: AppearanceSettings): string {
+  const mode = APPEARANCE_MODES.find((m) => m.id === a.mode)?.label ?? ''
+  const color = THEME_COLORS.find((c) => c.id === a.color)?.label ?? ''
+  return [mode, color, a.tinted && a.color !== 'mono' ? 'fundo tingido' : null]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 const ENGINE_PAGES: ApiEngineId[] = ['brave-api', 'exa', 'tavily']
 
@@ -218,6 +233,25 @@ export const GLOBAL_TREE: SettingsNode<GlobalCtx> = {
       testID: 'settings-personas',
       keywords: ['persona', 'presets'],
       summary: (c) => c.sum.presets
+    },
+    {
+      id: 'appearance',
+      group: 'Geral',
+      title: 'Aparência',
+      icon: 'color-palette-outline',
+      href: '/settings/appearance',
+      testID: 'settings-appearance',
+      keywords: [
+        'tema',
+        'modo escuro',
+        'modo claro',
+        'cores',
+        'cor do tema',
+        'fundo tingido',
+        'balões',
+        'visual'
+      ],
+      summary: (c) => c.appearance
     },
     {
       id: 'voice',

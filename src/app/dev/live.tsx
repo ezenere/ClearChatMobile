@@ -5,13 +5,14 @@
 // A linha "CLEARCHAT_LIVE ..." sai no log do Metro/logcat (sem conteúdo).
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { devLiveAction, installDevLive, type DevLiveAction } from '@/live/dev'
-import { colors } from '@/ui/theme'
+import { makeStyles } from '@/ui/theme'
 
 const ACTIONS = new Set(['grace', 'back', 'drop', 'quit', 'announce', 'saved', 'off'])
 
 export default function DevLive() {
+  const st = useStyles()
   const p = useLocalSearchParams<{ do?: string }>()
   const router = useRouter()
   const [line, setLine] = useState('…')
@@ -43,7 +44,7 @@ export default function DevLive() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  text: { color: colors.muted, fontSize: 13 }
-})
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
+  text: { color: c.muted, fontSize: 13 }
+}))

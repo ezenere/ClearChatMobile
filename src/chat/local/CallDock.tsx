@@ -6,7 +6,7 @@
 // preâmbulos. E a folha "Chamada de voz…" do menu (config de voz do chat, ★ = herdado).
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { formatCallClock } from '@shared/voiceCallMarks'
 import { normalizeVoiceCallConfig, type VoiceCallConfig } from '@shared/voice'
 import type { ToolName } from '@shared/types'
@@ -19,7 +19,7 @@ import { toolSearchViewOf } from '@/settings/toolSearchUi'
 import { useVoiceCallInheritance } from '@/settings/voiceUi'
 import { Sheet } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { colors, radius } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { useCallView, voice } from '@/voice/react'
 
 const PHASE: Record<string, string> = {
@@ -30,6 +30,8 @@ const PHASE: Record<string, string> = {
 }
 
 export function CallDock() {
+  const s = useStyles()
+  const { colors } = useTheme()
   const v = useCallView()
   const toast = useToast()
   const [now, setNow] = useState(0)
@@ -100,9 +102,9 @@ export function CallDock() {
           testID="voice-call-gen-clips"
         >
           {v.clips.state === 'generating' ? (
-            <ActivityIndicator size={11} color={colors.accentStrong} />
+            <ActivityIndicator size={12} color={colors.accentStrong} />
           ) : (
-            <Ionicons name="musical-notes-outline" size={14} color={colors.accentStrong} />
+            <Ionicons name="musical-notes-outline" size={16} color={colors.accentStrong} />
           )}
           <Text style={s.clipsText}>
             {v.clips.state === 'generating'
@@ -116,32 +118,45 @@ export function CallDock() {
       <View style={s.actions}>
         <Pressable
           onPress={() => void voice.call.toggleMute()}
-          style={[s.btn, st.muted && s.btnOn]}
+          style={({ pressed }) => [
+            s.btn,
+            st.muted ? s.btnOn : pressed && { backgroundColor: colors.active }
+          ]}
           accessibilityLabel={st.muted ? 'Ligar o microfone' : 'Silenciar o microfone'}
           testID="voice-call-mute"
         >
-          <Ionicons name={st.muted ? 'mic-off' : 'mic-outline'} size={20} color={colors.fg} />
+          <Ionicons
+            name={st.muted ? 'mic-off' : 'mic-outline'}
+            size={20}
+            color={st.muted ? colors.danger : colors.fg}
+          />
         </Pressable>
         <Pressable
           onPress={() => voice.call.interrupt()}
           disabled={!v.playing}
-          style={[s.btn, s.wide, !v.playing && { opacity: 0.35 }]}
+          style={({ pressed }) => [
+            s.btn,
+            s.wide,
+            pressed && { backgroundColor: colors.active },
+            !v.playing && { opacity: 0.42 }
+          ]}
           accessibilityLabel="Interromper a fala do assistente"
           testID="voice-call-interrupt"
         >
           <Ionicons name="hand-left-outline" size={18} color={colors.fg} />
           <Text style={s.btnText}>Interromper</Text>
         </Pressable>
+        {/* encerrar a chamada: o único preenchimento `danger` (ação destrutiva de mídia) */}
         <Pressable
           onPress={() => voice.call.stop()}
-          style={[s.btn, s.hang]}
+          style={({ pressed }) => [s.btn, s.hang, pressed && { opacity: 0.86 }]}
           accessibilityLabel="Desligar"
           testID="voice-call-hangup"
         >
           <Ionicons
             name="call"
             size={20}
-            color="#fff"
+            color={colors.onAccent}
             style={{ transform: [{ rotate: '135deg' }] }}
           />
         </Pressable>
@@ -227,42 +242,43 @@ function ChatVoiceBody({ chatId }: { chatId: string }) {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  // no lugar do composer: card `elevated` raio 22 (o mesmo contorno do composer)
   dock: {
-    marginHorizontal: 10,
     borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: 'rgba(139,108,255,0.45)',
-    backgroundColor: colors.elevated,
-    padding: 12,
-    gap: 8
+    borderColor: c.borderStrong,
+    backgroundColor: c.elevated,
+    padding: spacing.md,
+    gap: 10
   },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   live: { width: 8, height: 8, borderRadius: 4 },
-  phase: { color: colors.fg, fontSize: 15, fontWeight: '600', flex: 1 },
-  clock: { color: colors.muted, fontSize: 13, fontVariant: ['tabular-nums'] },
-  deaf: { color: colors.subtle, fontSize: 11 },
-  ducked: { color: colors.warning, fontSize: 11 },
-  meter: { height: 4, borderRadius: 2, backgroundColor: colors.active, overflow: 'hidden' },
-  meterFill: { height: 4, borderRadius: 2, backgroundColor: colors.accentStrong },
-  liveText: { color: colors.fg, fontSize: 14, fontStyle: 'italic', lineHeight: 19 },
-  err: { color: colors.danger, fontSize: 12.5, lineHeight: 17 },
-  clips: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  clipsText: { color: colors.accentStrong, fontSize: 12.5, flex: 1 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  phase: { color: c.fg, fontSize: 16, fontWeight: '600', flex: 1 },
+  clock: { color: c.muted, fontSize: 13, fontVariant: ['tabular-nums'] },
+  deaf: { color: c.subtle, fontSize: 12 },
+  ducked: { color: c.warning, fontSize: 12 },
+  meter: { height: 4, borderRadius: 2, backgroundColor: c.active, overflow: 'hidden' },
+  meterFill: { height: 4, borderRadius: 2, backgroundColor: c.accentStrong },
+  liveText: { color: c.fg, fontSize: 14, fontStyle: 'italic', lineHeight: 20 },
+  err: { color: c.danger, fontSize: 13, lineHeight: 18 },
+  clips: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  clipsText: { color: c.accentStrong, fontSize: 13, lineHeight: 18, flex: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 2 },
+  // botões redondos (pílula de 44): `hover`, pressionado `active`
   btn: {
     height: 44,
     minWidth: 44,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.active,
+    backgroundColor: c.hover,
     flexDirection: 'row',
     gap: 6,
-    paddingHorizontal: 12
+    paddingHorizontal: spacing.md
   },
-  btnOn: { backgroundColor: 'rgba(248,113,113,0.25)' },
+  btnOn: { backgroundColor: c.dangerSoft },
   wide: { flex: 1 },
-  btnText: { color: colors.fg, fontSize: 14 },
-  hang: { backgroundColor: colors.danger, width: 56 }
-})
+  btnText: { color: c.fg, fontSize: 15, fontWeight: '500' },
+  hang: { backgroundColor: c.danger, width: 56 }
+}))

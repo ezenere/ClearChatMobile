@@ -11,13 +11,13 @@
 // A tela volta sozinha; a linha "CLEARCHAT_PUSH ..." sai no log do Metro/logcat (sem conteúdo).
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { account } from '@/account/native'
 import { randomBytes } from '@/crypto'
 import { sealPush } from '@/push/crypto'
 import { describeDecision, randomTag } from '@/push/model'
 import { handlePushData, setDevNoKey } from '@/push/task'
-import { colors } from '@/ui/theme'
+import { makeStyles } from '@/ui/theme'
 
 type Params = {
   kind?: string
@@ -76,6 +76,7 @@ async function craft(p: Params): Promise<Record<string, string>> {
 }
 
 export default function DevPush() {
+  const st = useStyles()
   const p = useLocalSearchParams<Params>()
   const router = useRouter()
   const [line, setLine] = useState('…')
@@ -110,7 +111,7 @@ export default function DevPush() {
   )
 }
 
-const st = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  text: { color: colors.muted, fontSize: 13 }
-})
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
+  text: { color: c.muted, fontSize: 13 }
+}))

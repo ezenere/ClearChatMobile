@@ -4,7 +4,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import {
   isChatProviderKind,
   isDeviceLoginKind,
@@ -29,14 +29,14 @@ import { useSession } from '@/account/react'
 import { FieldLabel, Multiline, SettingsScreen } from '@/settings/ui'
 import { BottomBarButton } from '@/ui/BottomBar'
 import { Button } from '@/ui/Button'
-import { Banner, Card } from '@/ui/Card'
+import { Banner } from '@/ui/Card'
 import { HelpButton } from '@/ui/Help'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { useSecureScreen } from '@/ui/secure'
 import { Sheet } from '@/ui/Sheet'
 import { TextField } from '@/ui/TextField'
 import { useToast } from '@/ui/Toast'
-import { colors, radius, spacing } from '@/ui/theme'
+import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
 const KEY_HINT: Record<ProviderKind, string> = {
   openai: 'Enviada em Authorization: Bearer <chave>.',
@@ -55,6 +55,8 @@ export default function ProviderEditor() {
   const local = useSession().phase === 'local'
   const router = useRouter()
   const toast = useToast()
+  const st = useStyles()
+  const { colors } = useTheme()
   const [initial] = useState(() => (isNew ? null : settings.provider(id)))
   const [draft, setDraft] = useState<ProviderDraft>(() => providerDraft(initial))
   const [error, setError] = useState<string | null>(null)
@@ -141,12 +143,15 @@ export default function ProviderEditor() {
             <Pressable
               key={k}
               onPress={() => edit(draftWithKind(draft, k))}
-              style={[st.kind, on && st.kindOn]}
+              style={({ pressed }) => [
+                st.kind,
+                on ? st.kindOn : pressed && { backgroundColor: colors.active }
+              ]}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               testID={`provider-kind-${k}`}
             >
-              <Text style={[st.kindText, on && { color: colors.fg }]}>{KIND_SHORT[k]}</Text>
+              <Text style={[st.kindText, on && st.kindTextOn]}>{KIND_SHORT[k]}</Text>
             </Pressable>
           )
         })}
@@ -197,7 +202,7 @@ export default function ProviderEditor() {
 
       <Pressable
         onPress={() => setAdvanced((v) => !v)}
-        style={st.advanced}
+        style={({ pressed }) => [st.advanced, pressed && { opacity: 0.7 }]}
         accessibilityRole="button"
         testID="provider-advanced"
       >
@@ -267,7 +272,7 @@ export default function ProviderEditor() {
       </View>
 
       {!isNew ? (
-        <Card padded={false} style={{ marginTop: spacing.md }}>
+        <View style={st.danger}>
           <Button
             title="Apagar provedor"
             variant="dangerGhost"
@@ -275,7 +280,7 @@ export default function ProviderEditor() {
             onPress={() => setConfirmDel(true)}
             testID="provider-delete"
           />
-        </Card>
+        </View>
       ) : null}
 
       <Sheet
@@ -294,7 +299,7 @@ export default function ProviderEditor() {
           <Pressable
             key={m.id}
             onPress={() => !isNew && isChatProviderKind(draft.kind) && makeDefault(m.id)}
-            style={st.model}
+            style={({ pressed }) => [st.model, pressed && { backgroundColor: colors.hover }]}
             testID={`provider-model-${m.id}`}
           >
             <Text style={st.modelId} numberOfLines={1}>
@@ -327,27 +332,36 @@ export default function ProviderEditor() {
   )
 }
 
-const st = StyleSheet.create({
-  kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+// tipos de API = pílulas sem borda (seleção `accentSoft`); modelos = linhas da folha (DESIGN.md §5/§7)
+const useStyles = makeStyles((c) => ({
+  kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   kind: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    height: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
+    backgroundColor: c.hover
   },
-  kindOn: { backgroundColor: colors.active, borderColor: colors.accent },
-  kindText: { color: colors.muted, fontSize: 13.5 },
-  advanced: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
-  advancedText: { color: colors.muted, fontSize: 14 },
-  err: { color: colors.danger, fontSize: 12.5, lineHeight: 17 },
+  kindOn: { backgroundColor: c.accentSoft },
+  kindText: { color: c.muted, fontSize: 14, fontWeight: '500' },
+  kindTextOn: { color: c.accentStrong },
+  advanced: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: spacing.xs,
+    marginLeft: 4
+  },
+  advancedText: { color: c.muted, fontSize: 15, fontWeight: '500' },
+  err: { color: c.danger, fontSize: 13, lineHeight: 18, marginLeft: 4 },
   row: { flexDirection: 'row', gap: spacing.sm },
+  danger: { marginTop: spacing.sm },
   model: {
     paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    gap: 2
   },
-  modelId: { color: colors.fg, fontSize: 14.5 },
-  modelSub: { color: colors.subtle, fontSize: 12.5 }
-})
+  modelId: { color: c.fg, fontSize: 16 },
+  modelSub: { color: c.subtle, fontSize: 13 }
+}))

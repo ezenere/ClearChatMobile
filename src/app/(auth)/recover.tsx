@@ -2,7 +2,7 @@
 // DEK → senha nova obrigatória (PUT /keys/password com key_proof) → cofre aberto.
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Platform, StyleSheet, Text, View } from 'react-native'
+import { Platform, Text, View } from 'react-native'
 import { account } from '@/account/native'
 import { useAction, useSession } from '@/account/react'
 import { formatRecoveryTyping, recoveryInputComplete } from '@/account/recoveryInput'
@@ -12,13 +12,14 @@ import { NewPasswordFields, useNewPassword } from '@/ui/NewPasswordFields'
 import { RememberOptions } from '@/ui/RememberOptions'
 import { Hero, Screen, ScreenHeader } from '@/ui/Screen'
 import { TextField } from '@/ui/TextField'
-import { colors, spacing } from '@/ui/theme'
+import { makeStyles, spacing } from '@/ui/theme'
 import { useSecureScreen } from '@/ui/secure'
 
 export default function Recover() {
   useSecureScreen()
   const s = useSession()
   const router = useRouter()
+  const styles = useStyles()
   const [step, setStep] = useState<'key' | 'password'>(account.recoveryPending ? 'password' : 'key')
   const [key, setKey] = useState('')
   const [pw, setPw] = useState('')
@@ -138,8 +139,8 @@ export default function Recover() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   keyInput: { fontSize: 17, lineHeight: 26, minHeight: 56, textAlignVertical: 'center' },
-  count: { color: colors.subtle, fontSize: 12.5, marginLeft: 2 },
+  count: { color: c.subtle, fontSize: 13, marginLeft: 4 },
   note: { marginTop: spacing.sm }
-})
+}))
