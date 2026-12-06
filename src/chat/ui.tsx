@@ -3,7 +3,7 @@
 // esquerda; só o passo que pede algo tem moldura de aviso) e o bloco monoespaçado com "mostrar tudo".
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Clipboard from 'expo-clipboard'
-import { memo, useState, type ReactNode } from 'react'
+import { createContext, memo, useContext, useState, type ReactNode } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -128,6 +128,13 @@ export const BranchSwitcher = memo(function BranchSwitcher({
 // ---------------- passos ----------------
 
 /**
+ * O passo está num nó do trilho do agente (MessageRow → `RailNode`): sem margem própria, sem chevron
+ * (a bolinha e o ícone bastam; tocar abre — o pressionado indica) e o corpo aberto sem a linha
+ * lateral — a linha do trilho segue ao lado dele (DESIGN.md §6 "Trilho").
+ */
+export const InRail = createContext(false)
+
+/**
  * Cabeçalho de um passo (DESIGN §6): 36 px, chevron 14 que gira (`open` indefinido = sem chevron),
  * ícone 16, nome 14/500 `fg`, resumo 14 `subtle` (mono só no comando), estado à direita;
  * pressionado `hover` raio 8. Sem `onPress` = cabeçalho fixo (sem toque).
@@ -162,9 +169,10 @@ export function StepHead({
 }) {
   const s = useStyles()
   const { colors } = useTheme()
+  const rail = useContext(InRail)
   const inner = (
     <>
-      {open !== undefined ? (
+      {open !== undefined && !rail ? (
         <Ionicons
           name="chevron-forward"
           size={14}
@@ -217,8 +225,9 @@ export function StepBody({
   testID?: string
 }) {
   const s = useStyles()
+  const rail = useContext(InRail)
   return (
-    <View style={[s.stepBody, framed && s.stepBodyFramed]} testID={testID}>
+    <View style={[s.stepBody, rail && s.stepBodyRail, framed && s.stepBodyFramed]} testID={testID}>
       {children}
     </View>
   )
@@ -265,8 +274,9 @@ export function Collapsible({
     iconColor ??
     (tone === 'danger' ? colors.danger : tone === 'accent' ? colors.accentStrong : colors.subtle)
   const hasBody = !!below || (open && children != null)
+  const rail = useContext(InRail)
   return (
-    <View style={[s.step, asking && s.stepAsk]} testID={testID}>
+    <View style={[s.step, asking && s.stepAsk, rail && s.stepRail]} testID={testID}>
       <StepHead
         open={open}
         onPress={onToggle}
@@ -432,6 +442,10 @@ const useStyles = makeStyles((c) => ({
     borderLeftWidth: 1,
     borderLeftColor: c.border
   },
+  // no trilho: alinhado com o ícone do cabeçalho, sem a linha lateral (a do trilho basta)
+  stepBodyRail: { marginLeft: 0, paddingLeft: 0, borderLeftWidth: 0 },
+  // no trilho: sem a margem própria (o espaço entre nós é do trilho) e a moldura sem sangrar à esquerda
+  stepRail: { marginVertical: 0, marginHorizontal: 0 },
   stepBodyFramed: {
     marginTop: 0,
     marginBottom: 0,

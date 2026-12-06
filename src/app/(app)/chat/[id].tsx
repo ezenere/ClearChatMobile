@@ -23,6 +23,7 @@ import { CompactSheet } from '@/chat/local/CompactSheet'
 import { DivergencePanel } from '@/chat/local/DivergencePanel'
 import { MemorySheet } from '@/chat/local/MemorySheet'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
+import { railLinks } from '@/chat/rail'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -128,6 +129,8 @@ export default function ChatScreen() {
   const [atBottom, setAtBottom] = useState(true)
   const [sending, setSending] = useState<SendingItem[]>([])
   const [actionMsg, setActionMsg] = useState<StoredMessage | null>(null)
+  /** "Apagar" no passo aberto do trilho: a confirmação da folha de ações. */
+  const [deleteMsg, setDeleteMsg] = useState<StoredMessage | null>(null)
   const [processes, setProcesses] = useState(false)
   const [confirmStopSubs, setConfirmStopSubs] = useState(false)
   const [dismissedError, setDismissedError] = useState<string | null>(null)
@@ -272,7 +275,8 @@ export default function ChatScreen() {
       onSmartOverride: active
         ? (messageId: string) => void run(() => driver.smartOverride(id, messageId), 'Liberado')
         : undefined,
-      onLongPress: (m: StoredMessage) => setActionMsg(m)
+      onLongPress: (m: StoredMessage) => setActionMsg(m),
+      onDelete: (m: StoredMessage) => setDeleteMsg(m)
     }
   }, [active, live, sid, run, id, driver])
 
@@ -299,7 +303,6 @@ export default function ChatScreen() {
     [view, now, onSelectBranch, onOpenSession, chatTitleOf, rowLive, remoteOn, openPath]
   )
   // a lista redesenha as células na troca de tema (DESIGN §2.1)
-  const listExtra = useMemo(() => ({ ctx, theme: theme.version }), [ctx, theme.version])
 
   const draft = live?.drafts[sid] ?? null
   const clock = live?.reasoningClocks[sid]
@@ -313,6 +316,13 @@ export default function ChatScreen() {
       out.push({ kind: 'draft', key: `draft-${sid}`, type: 'draft', draft, sessionId: sid, clock })
     return out
   }, [view, sending, draft, clock, sid])
+  // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
+  // trilho do agente: como cada linha se liga às vizinhas (a linha segue entre respostas do turno)
+  const links = useMemo(() => railLinks(rows), [rows])
+  const listExtra = useMemo(
+    () => ({ ctx, theme: theme.version, links }),
+    [ctx, theme.version, links]
+  )
 
   const regen = useMemo(() => (view ? regenerateTargets(view.path) : new Set<string>()), [view])
   const trailingError = useMemo(() => (view ? trailingErrorId(view.path) : null), [view])
@@ -685,7 +695,11 @@ export default function ChatScreen() {
                   </View>
                 }
                 renderItem={({ item }) => (
-                  <MessageRow row={item} onToggleOld={() => setShowOld((v) => !v)} />
+                  <MessageRow
+                    row={item}
+                    onToggleOld={() => setShowOld((v) => !v)}
+                    rail={links.get(item.key)}
+                  />
                 )}
               />
             </RowCtx.Provider>
@@ -872,6 +886,8 @@ export default function ChatScreen() {
         trailingError={!!actionMsg && trailingError === actionMsg.id}
         onClose={() => setActionMsg(null)}
         h={handlers}
+        deleteRequest={deleteMsg}
+        onDeleteRequestDone={() => setDeleteMsg(null)}
       />
       <Sheet visible={menu} onClose={() => setMenu(false)} title={title} testID="chat-menu-sheet">
         <SheetItem

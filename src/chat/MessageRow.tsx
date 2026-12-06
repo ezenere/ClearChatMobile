@@ -2,9 +2,11 @@
 // anexos, "da fila"/"enviada agora", voz), resposta do assistente SEM balão (raciocínio recolhível,
 // Markdown, passos das tools, rodapé com modelo/tokens/cache/custo/duração), resumo de compactação,
 // erro, marcadores de chamada, mensagens de outros chats/agente pai/irmãos, resultado de subagente,
-// extração de memória. Metadados e ações (modelo · tokens · custo · tempo, hora, copiar) ficam
-// escondidos: TOCAR na mensagem mostra/esconde a linha (uma mensagem por vez — o celular não tem o
-// hover do desktop); o toque longo continua abrindo as ações.
+// extração de memória. Raciocínio e tools vão no trilho do agente (bolinha · passo, a linha ligando as
+// respostas seguidas do turno — ./rail.ts); texto fica normal. A hora do texto fica sempre à direita;
+// informações e opções (modelo · tokens · custo · tempo, copiar) aparecem ao TOCAR na mensagem (uma
+// por vez — o celular não tem o hover do desktop) e, num passo de tool, ao abri-lo; o toque longo
+// continua abrindo as ações.
 // Raciocínio sem texto (bloco omitido da Messages API): "Pensando… · N s" no rascunho e
 // "Raciocínio · N s" na mensagem gravada, só o cabeçalho (= desktop d1a8965).
 // Busca nativa de tools (1.12.0): o chip "buscou tools: …" de cada busca do provedor (blocos de
@@ -50,7 +52,18 @@ import {
   type DraftReasoningUi,
   type ReasoningHeaderUi
 } from './reasoningUi'
-import { BranchSwitcher, CopyButton, DayPill, MonoBlock, MsgTime, StepBody, StepHead } from './ui'
+import {
+  BranchSwitcher,
+  CopyButton,
+  DayPill,
+  InRail,
+  MonoBlock,
+  MsgTime,
+  StepBody,
+  StepHead
+} from './ui'
+import { RAIL_KINDS, toolDotTone, type BlockKind, type DotTone, type RailLink } from './rail'
+import { prettyJson } from './toolSummary'
 import { mentionSegments, openFileLineOf, type OpenFileLine } from './chatPaths'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 
@@ -87,6 +100,8 @@ export interface RowLive {
   onSmartOverride?: (messageId: string) => void
   /** Toque longo numa mensagem → folha de ações. */
   onLongPress?: (msg: StoredMessage) => void
+  /** "Apagar" no passo aberto do trilho (confirmação na tela). Ausente = sem a opção. */
+  onDelete?: (msg: StoredMessage) => void
 }
 
 function toolLive(c: RowContext, id: string): ToolLive | undefined {
@@ -342,7 +357,6 @@ function UserMessage({ msg }: { msg: StoredMessage }) {
   } else if (c.depth > 0) {
     origin = <OriginLabel icon="person-outline">Você</OriginLabel>
   }
-  const foot = !!c.siblings.get(msg.id) || !!msg.meta.voice || shown
   return (
     <View style={st.userWrap} testID="msg-user">
       {kind === 'queued' || kind === 'forced' ? (
@@ -372,13 +386,13 @@ function UserMessage({ msg }: { msg: StoredMessage }) {
           </Text>
         </View>
       ) : null}
-      {foot ? (
-        <View style={st.bubbleFoot}>
-          <Switcher msg={msg} />
-          <VoiceBadge msg={msg} role="user" />
-          {shown ? <MsgTime ts={msg.createdAt} /> : null}
-        </View>
-      ) : null}
+      {/* a hora fica sempre (pedido do usuário 2026-12-06); o toque mostra as informações */}
+      <View style={st.bubbleFoot}>
+        <Switcher msg={msg} />
+        <VoiceBadge msg={msg} role="user" />
+        {shown && body ? <CopyButton text={body} label="" compact /> : null}
+        <MsgTime ts={msg.createdAt} />
+      </View>
     </View>
   )
 }
@@ -542,7 +556,154 @@ function ErrorRow({ text }: { text: string }) {
   )
 }
 
-function AssistantMessage({ msg }: { msg: StoredMessage }) {
+// ---------------- trilho do agente ----------------
+// (= desktop, DESIGN.md §6 "Trilho"): raciocínio e tools são nós — bolinha · passo — ligados por
+// uma linha de 1 px; respostas seguidas do turno continuam a mesma linha (`RailLink` vindo da lista).
+// Texto, notas e erros ficam fora do trilho, normais; a hora do texto fica sempre à direita.
+
+/** Centro da bolinha no nó: o meio do cabeçalho de 36 px (no passo com moldura, 5 px abaixo). */
+const DOT_Y = 18
+
+type Item = { key: string; kind: BlockKind; el: ReactNode; tone?: DotTone; dotY?: number }
+
+function RailNode({
+  tone,
+  dotY = DOT_Y,
+  lineTop,
+  lineBottom,
+  gap,
+  children
+}: {
+  tone: DotTone
+  dotY?: number
+  /** A linha começa no topo do nó (vem de cima) ou na bolinha. */
+  lineTop: boolean
+  /** A linha vai até o fim do nó (segue para baixo) ou para na bolinha. */
+  lineBottom: boolean
+  /** Espaço depois do nó (4 entre nós da mesma resposta, 16 entre respostas). */
+  gap: number
+  children: ReactNode
+}) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const color =
+    tone === 'success'
+      ? colors.success
+      : tone === 'danger'
+        ? colors.danger
+        : tone === 'warning'
+          ? colors.warning
+          : tone === 'live'
+            ? colors.accentStrong
+            : colors.faint
+  const top = lineTop ? 0 : dotY
+  return (
+    // o espaço depois do nó fica no corpo: a coluna da linha estica até o fim do nó (sem buraco)
+    <View style={st.railNode}>
+      <View style={st.railCol}>
+        {lineTop || lineBottom ? (
+          <View
+            style={[
+              st.railLine,
+              lineBottom ? { top, bottom: 0 } : { top, height: Math.max(0, dotY - top) }
+            ]}
+          />
+        ) : null}
+        <View style={[st.railDot, { top: dotY - 3.5, backgroundColor: color }]} />
+      </View>
+      <View style={[st.railBody, { paddingBottom: gap }]}>{children}</View>
+    </View>
+  )
+}
+
+/** Agrupa os nós seguidos num trilho; o resto fica solto. `link`: ligação com as linhas vizinhas. */
+function renderBlocks(items: Item[], link: RailLink | undefined, st: { railSeg: object }) {
+  const out: ReactNode[] = []
+  let run: Item[] = []
+  const flush = (isLast: boolean) => {
+    if (!run.length) return
+    const isFirst = out.length === 0
+    const up = isFirst && !!link?.up
+    const down = isLast && !!link?.down
+    const nodes = run
+    out.push(
+      <View key={`rail-${nodes[0].key}`} style={up ? undefined : st.railSeg}>
+        <InRail.Provider value>
+          {nodes.map((it, i) => {
+            const first = i === 0
+            const last = i === nodes.length - 1
+            return (
+              <RailNode
+                key={it.key}
+                tone={it.tone ?? 'faint'}
+                dotY={it.dotY}
+                lineTop={!first || up}
+                lineBottom={!last || down}
+                gap={last && down ? 16 : 4}
+              >
+                {it.el}
+              </RailNode>
+            )
+          })}
+        </InRail.Provider>
+      </View>
+    )
+    run = []
+  }
+  for (const it of items) {
+    if (RAIL_KINDS.has(it.kind)) run.push(it)
+    else {
+      flush(false)
+      out.push(<View key={it.key}>{it.el}</View>)
+    }
+  }
+  flush(true)
+  return out
+}
+
+/**
+ * Informações e opções de um passo de tool, no fim do passo aberto (no trilho não há hora à
+ * esquerda): modelo · tokens · custo · tempo da resposta que fez a chamada, a hora e só Copiar
+ * (o passo: nome, argumentos, resultado) e Apagar.
+ */
+function StepFooter({
+  msg,
+  call,
+  result
+}: {
+  msg: StoredMessage
+  call: { name: string; arguments: string }
+  result?: StoredMessage
+}) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const c = useRow()
+  const out =
+    result && result.message.role === 'tool' ? toolContentText(result.message.content) : ''
+  const copy = `${call.name}\n\nArgumentos:\n${prettyJson(call.arguments)}${out ? `\n\nResultado:\n${out}` : ''}`
+  const onDelete = c.live?.onDelete
+  return (
+    <View style={st.stepFoot} testID="step-footer">
+      <UsageFooter msg={msg} />
+      <MsgTime ts={msg.createdAt} />
+      <CopyButton text={copy} label="" compact testID="step-copy" />
+      {onDelete ? (
+        <Pressable
+          onPress={() => onDelete(msg)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Apagar mensagem"
+          testID="step-delete"
+          style={({ pressed }) => [st.stepAction, pressed && { backgroundColor: colors.hover }]}
+        >
+          <Ionicons name="trash-outline" size={14} color={colors.danger} />
+        </Pressable>
+      ) : null}
+    </View>
+  )
+}
+
+function AssistantMessage({ msg, link }: { msg: StoredMessage; link?: RailLink }) {
   const st = useStyles()
   const { colors } = useTheme()
   const c = useRow()
@@ -551,72 +712,141 @@ function AssistantMessage({ msg }: { msg: StoredMessage }) {
   const m = msg.message
   const content = m.content ?? ''
   const reasoning = savedReasoningUi(msg)
-  const foot = !!c.siblings.get(msg.id) || !!msg.meta.voice || shown
-  return (
-    <View style={st.assistant} testID="msg-assistant">
-      {reasoning ? <Reasoning ui={reasoning} text={m.reasoning ?? ''} /> : null}
-      {content ? (
-        msg.meta.voice?.source === 'call' ? (
-          // resposta falada na chamada: itálico (o texto é o que foi dito), tags de voz esmaecidas
-          // e, enquanto é falada, o que ainda não tocou esmaecido (leitura ao vivo)
-          <VoiceMarkdown
-            text={content}
-            sessionId={msg.sessionId}
-            selectable={!c.live?.onLongPress}
-          />
-        ) : (
-          <Markdown text={content} selectable={!c.live?.onLongPress} />
-        )
-      ) : null}
-      {msg.meta.voice?.unheard ? (
-        // barge-in no meio: o resto que você não ouviu fica legível, esmaecido, depois do marcador
-        <View testID="voice-unheard">
-          <View style={[st.interrupted, { marginTop: 4, marginBottom: 2 }]}>
-            <Ionicons name="close" size={12} color={colors.subtle} />
-            <Text style={st.interruptedText}>interrompido</Text>
+  const items: Item[] = []
+  if (reasoning)
+    items.push({
+      key: 'reasoning',
+      kind: 'reasoning',
+      el: <Reasoning ui={reasoning} text={m.reasoning ?? ''} />
+    })
+  const unheard = msg.meta.voice?.unheard
+  if (content || unheard || msg.meta.interrupted)
+    items.push({
+      key: 'text',
+      kind: 'text',
+      el: (
+        <View style={st.text}>
+          {content ? (
+            msg.meta.voice?.source === 'call' ? (
+              // resposta falada na chamada: itálico (o texto é o que foi dito), tags de voz
+              // esmaecidas e, enquanto é falada, o que ainda não tocou esmaecido (leitura ao vivo)
+              <VoiceMarkdown
+                text={content}
+                sessionId={msg.sessionId}
+                selectable={!c.live?.onLongPress}
+              />
+            ) : (
+              <Markdown text={content} selectable={!c.live?.onLongPress} />
+            )
+          ) : null}
+          {unheard ? (
+            // barge-in no meio: o resto que você não ouviu fica legível, esmaecido, depois do marcador
+            <View testID="voice-unheard">
+              <View style={[st.interrupted, { marginTop: 4, marginBottom: 2 }]}>
+                <Ionicons name="close" size={12} color={colors.subtle} />
+                <Text style={st.interruptedText}>interrompido</Text>
+              </View>
+              <Markdown
+                text={unheard}
+                italic
+                voiceTags
+                dimFrom={0}
+                selectable={!c.live?.onLongPress}
+              />
+            </View>
+          ) : msg.meta.interrupted ? (
+            <View style={st.interrupted}>
+              <Ionicons name="close" size={12} color={colors.subtle} />
+              <Text style={st.interruptedText}>Interrompida pelo usuário</Text>
+            </View>
+          ) : null}
+        </View>
+      )
+    })
+  if (nativeSearches(m.native).length)
+    items.push({ key: 'search', kind: 'note', el: <ToolSearchChips native={m.native} /> })
+  for (const tc of m.tool_calls ?? []) {
+    const result = c.results.get(tc.id)
+    if (tc.function.name === 'end_call') {
+      items.push({
+        key: tc.id,
+        kind: 'note',
+        el: <EndCallLine args={tc.function.arguments} result={result} />
+      })
+      continue
+    }
+    const live = toolLive(c, tc.id)
+    const call = { id: tc.id, name: tc.function.name, arguments: tc.function.arguments }
+    const tone = toolDotTone(result, live)
+    items.push({
+      key: tc.id,
+      kind: 'tool',
+      tone,
+      // passo que pede algo: a moldura (4 de respiro + 1 de anel) desce o cabeçalho
+      dotY: tone === 'warning' ? DOT_Y + 5 : DOT_Y,
+      el: (
+        <ToolCard
+          call={call}
+          result={result}
+          subSession={c.childByToolCall.get(tc.id)}
+          chatTitle={c.chatTitle}
+          onOpenSession={c.onOpenSession}
+          live={live}
+          onSmartOverride={c.live?.onSmartOverride}
+          meta={shown}
+          footer={<StepFooter msg={msg} call={call} result={result} />}
+        />
+      )
+    })
+  }
+  if (msg.meta.error)
+    items.push({ key: 'error', kind: 'error', el: <ErrorRow text={msg.meta.error} /> })
+
+  // rodapé (hora sempre à direita; informações e Copiar ao tocar na mensagem): logo depois do
+  // texto — numa resposta só de passos ele não existe (as informações vão no passo aberto)
+  const footer = (
+    <View style={st.assistantFoot}>
+      <Switcher msg={msg} />
+      {shown ? <UsageFooter msg={msg} /> : <View style={{ flex: 1 }} />}
+      {shown && content ? <CopyButton text={content} label="" compact /> : null}
+      <VoiceBadge msg={msg} role="assistant" />
+      <MsgTime ts={msg.createdAt} />
+    </View>
+  )
+  let at = -1
+  items.forEach((it, i) => {
+    if (it.kind === 'text') at = i
+  })
+  const hasRail = items.some((it) => RAIL_KINDS.has(it.kind))
+  if (at >= 0)
+    items[at] = {
+      ...items[at],
+      el: (
+        <>
+          {items[at].el}
+          {footer}
+        </>
+      )
+    }
+  else if (!hasRail) items.push({ key: 'foot', kind: 'note', el: footer })
+  else if (c.siblings.get(msg.id)) {
+    // só passos: o ‹ i/n › no último nó
+    const last = items[items.length - 1]
+    items[items.length - 1] = {
+      ...last,
+      el: (
+        <>
+          {last.el}
+          <View style={st.railSwitch}>
+            <Switcher msg={msg} />
           </View>
-          <Markdown
-            text={msg.meta.voice.unheard}
-            italic
-            voiceTags
-            dimFrom={0}
-            selectable={!c.live?.onLongPress}
-          />
-        </View>
-      ) : msg.meta.interrupted ? (
-        <View style={st.interrupted}>
-          <Ionicons name="close" size={12} color={colors.subtle} />
-          <Text style={st.interruptedText}>Interrompida pelo usuário</Text>
-        </View>
-      ) : null}
-      <ToolSearchChips native={m.native} />
-      {(m.tool_calls ?? []).map((tc) =>
-        tc.function.name === 'end_call' ? (
-          <EndCallLine key={tc.id} args={tc.function.arguments} result={c.results.get(tc.id)} />
-        ) : (
-          <ToolCard
-            key={tc.id}
-            call={{ id: tc.id, name: tc.function.name, arguments: tc.function.arguments }}
-            result={c.results.get(tc.id)}
-            subSession={c.childByToolCall.get(tc.id)}
-            chatTitle={c.chatTitle}
-            onOpenSession={c.onOpenSession}
-            live={toolLive(c, tc.id)}
-            onSmartOverride={c.live?.onSmartOverride}
-            meta={shown}
-          />
-        )
-      )}
-      {msg.meta.error ? <ErrorRow text={msg.meta.error} /> : null}
-      {foot ? (
-        <View style={st.assistantFoot}>
-          <Switcher msg={msg} />
-          {shown ? <UsageFooter msg={msg} /> : <View style={{ flex: 1 }} />}
-          {shown && content ? <CopyButton text={content} label="" compact /> : null}
-          <VoiceBadge msg={msg} role="assistant" />
-          {shown ? <MsgTime ts={msg.createdAt} /> : null}
-        </View>
-      ) : null}
+        </>
+      )
+    }
+  }
+  return (
+    <View style={hasRail ? undefined : st.assistant} testID="msg-assistant">
+      {renderBlocks(items, link, st)}
     </View>
   )
 }
@@ -987,12 +1217,15 @@ function useInCall(sessionId: string): boolean {
 export const DraftMessage = memo(function DraftMessage({
   draft,
   sessionId,
-  clock
+  clock,
+  link
 }: {
   draft: StreamDraft
   sessionId: string
   /** Relógio do raciocínio (espelho): "Pensando… · N s", também com o bloco sem texto. */
   clock?: ReasoningClock
+  /** Ligação com o trilho das respostas gravadas logo acima. */
+  link?: RailLink
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -1002,30 +1235,58 @@ export const DraftMessage = memo(function DraftMessage({
   // o relógio anda só enquanto pensa (o segundo a segundo do "Pensando… · N s")
   const now = useSecondTick(clock != null && draftThinking(draft, clock))
   const rsn = draftReasoningUi(draft, clock, now)
-  return (
-    <View style={st.assistant} testID="msg-draft">
-      {rsn.show ? <DraftReasoning text={draft.reasoning} ui={rsn} /> : null}
-      {content ? (
-        inCall ? (
-          // resposta da chamada ainda chegando: itálico + tags + leitura ao vivo
-          <VoiceMarkdown text={content} sessionId={sessionId} selectable={false} />
-        ) : (
-          <Markdown text={content} selectable={false} />
-        )
-      ) : null}
-      {draft.toolCalls.map((tc, i) => (
-        <ToolCard
-          key={tc.id || `i${i}`}
-          call={{ id: tc.id, name: tc.name || '…', arguments: tc.arguments }}
-          live={toolLive(c, tc.id) ?? { streaming: true }}
-        />
-      ))}
-      {rsn.typing ? (
+  // mesma ordem e mesmo trilho da resposta gravada (raciocínio · texto · tools)
+  const items: Item[] = []
+  if (rsn.show)
+    items.push({
+      key: 'reasoning',
+      kind: 'reasoning',
+      tone: rsn.live ? 'live' : 'faint',
+      el: <DraftReasoning text={draft.reasoning} ui={rsn} />
+    })
+  if (content)
+    items.push({
+      key: 'text',
+      kind: 'text',
+      el: (
+        <View style={st.text}>
+          {inCall ? (
+            // resposta da chamada ainda chegando: itálico + tags + leitura ao vivo
+            <VoiceMarkdown text={content} sessionId={sessionId} selectable={false} />
+          ) : (
+            <Markdown text={content} selectable={false} />
+          )}
+        </View>
+      )
+    })
+  draft.toolCalls.forEach((tc, i) => {
+    const live = toolLive(c, tc.id) ?? { streaming: true }
+    const tone = toolDotTone(undefined, live)
+    items.push({
+      key: tc.id || `i${i}`,
+      kind: 'tool',
+      tone,
+      dotY: tone === 'warning' ? DOT_Y + 5 : DOT_Y,
+      el: (
+        <ToolCard call={{ id: tc.id, name: tc.name || '…', arguments: tc.arguments }} live={live} />
+      )
+    })
+  })
+  if (rsn.typing)
+    items.push({
+      key: 'typing',
+      kind: 'note',
+      el: (
         <View style={st.typing} testID="draft-typing">
           <ActivityIndicator size={14} color={colors.accentStrong} />
           <Text style={st.typingText}>Gerando resposta…</Text>
         </View>
-      ) : null}
+      )
+    })
+  const hasRail = items.some((it) => RAIL_KINDS.has(it.kind))
+  return (
+    <View style={hasRail ? undefined : st.assistant} testID="msg-draft">
+      {renderBlocks(items, link, st)}
     </View>
   )
 })
@@ -1050,7 +1311,7 @@ function SendingRow({ text, files }: { text: string; files: number }) {
   )
 }
 
-function MessageBody({ msg, old }: { msg: StoredMessage; old: boolean }) {
+function MessageBody({ msg, old, link }: { msg: StoredMessage; old: boolean; link?: RailLink }) {
   const c = useRow()
   const role = msg.message.role
   const kind = msg.meta.kind
@@ -1070,7 +1331,7 @@ function MessageBody({ msg, old }: { msg: StoredMessage; old: boolean }) {
     return <SyntheticMessage msg={msg} />
   }
   if (role === 'user') return <UserMessage msg={msg} />
-  if (role === 'assistant') return <AssistantMessage msg={msg} />
+  if (role === 'assistant') return <AssistantMessage msg={msg} link={link} />
   if (role === 'tool') {
     if (c.results.get(msg.message.tool_call_id) === msg) return null
     return <OrphanTool msg={msg} />
@@ -1081,10 +1342,13 @@ function MessageBody({ msg, old }: { msg: StoredMessage; old: boolean }) {
 /** Uma linha da lista (memo: só re-renderiza quando a mensagem/estado dela muda). */
 export const MessageRow = memo(function MessageRow({
   row,
-  onToggleOld
+  onToggleOld,
+  rail
 }: {
   row: Row
   onToggleOld: () => void
+  /** Ligação do trilho do agente com as linhas vizinhas (`railLinks` da lista). */
+  rail?: RailLink
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -1092,7 +1356,7 @@ export const MessageRow = memo(function MessageRow({
   if (row.kind === 'draft')
     return (
       <View style={st.row}>
-        <DraftMessage draft={row.draft} sessionId={row.sessionId} clock={row.clock} />
+        <DraftMessage draft={row.draft} sessionId={row.sessionId} clock={row.clock} link={rail} />
       </View>
     )
   if (row.kind === 'sending')
@@ -1125,7 +1389,7 @@ export const MessageRow = memo(function MessageRow({
           <BranchSwitcher info={info} onSelect={c.onSelectBranch} local={c.localOverride} />
         </View>
       ) : null}
-      <MessageBody msg={msg} old={row.old} />
+      <MessageBody msg={msg} old={row.old} link={rail} />
     </>
   )
   // tocar mostra/esconde os metadados desta mensagem; o toque longo abre as ações
@@ -1200,7 +1464,30 @@ const useStyles = makeStyles((c) => ({
   mentionOnBubble: { color: c.onBubble, backgroundColor: alpha(c.onBubble, 14) },
   queued: { color: c.subtle, fontSize: 12 },
   // ---- assistente
-  assistant: { paddingVertical: 6 },
+  assistant: { paddingBottom: 4 },
+  text: { paddingTop: 6 },
+  // ---- trilho (raciocínio e tools): coluna de 16 com a linha e a bolinha; corpo com 8 de recuo
+  railSeg: { paddingTop: 6 },
+  railNode: { flexDirection: 'row' },
+  railCol: { width: 16 },
+  railLine: { position: 'absolute', left: 7.5, width: 1, backgroundColor: c.borderStrong },
+  railDot: { position: 'absolute', left: 4.5, width: 7, height: 7, borderRadius: 4 },
+  railBody: { flex: 1, minWidth: 0, paddingLeft: 8 },
+  railSwitch: { flexDirection: 'row', paddingTop: 2 },
+  stepFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 28,
+    marginTop: 2
+  },
+  stepAction: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   assistantFoot: {
     flexDirection: 'row',
     alignItems: 'center',

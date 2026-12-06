@@ -196,7 +196,8 @@ export const ToolCard = memo(function ToolCard({
   onOpenSession,
   live,
   onSmartOverride,
-  meta
+  meta,
+  footer
 }: {
   call: { id: string; name: string; arguments: string }
   result?: StoredMessage
@@ -210,6 +211,8 @@ export const ToolCard = memo(function ToolCard({
   onSmartOverride?: (messageId: string) => void
   /** Metadados da mensagem à vista (toque na mensagem): mostra o tamanho do resultado. */
   meta?: boolean
+  /** No trilho: informações e opções da resposta (modelo · tokens · hora · Copiar · Apagar), no passo aberto. */
+  footer?: ReactNode
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -465,6 +468,7 @@ export const ToolCard = memo(function ToolCard({
       ) : live?.run || live?.awaiting ? null : (
         <Text style={st.reason}>Sem resultado registrado.</Text>
       )}
+      {footer}
     </Collapsible>
   )
 })

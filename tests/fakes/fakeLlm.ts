@@ -23,6 +23,8 @@
 //   requests laterais: compactação (prompt de resumo) → <conversation_summary>…; título (prompt do
 //   título) → "Título: <palavras>"; extração de memórias → memory_write com "meu nome é X" (ou "meu nome e X", sem acento: o adb não digita "é");
 //   resto → "ok: <texto>" (com raciocínio e usage com custo).
+//   "/chain" → três chamadas de datetime seguidas, sem texto entre elas (raciocínio na 1ª e na 3ª), e a
+//   resposta final com raciocínio (o trilho do agente ligando respostas seguidas);
 // Depois de um resultado de tool → "Resultado recebido (<tool>): <início do resultado>".
 // Rotas extras: GET /models, GET /ddg (HTML no formato do DuckDuckGo), GET /page/<nome> (HTML).
 // Fase 6 (voz): `/audio/transcriptions`, `/audio/speech` e o formato da ElevenLabs (`fakeVoice.ts`);
@@ -242,7 +244,9 @@ export function startFakeLlm(
     const toolCall = async (
       name: string,
       args: Record<string, unknown>,
-      lead = ''
+      lead = '',
+      /** Raciocínio antes da chamada (só no formato OpenAI). */
+      reasoning = ''
     ): Promise<void> => {
       const a = JSON.stringify(args)
       const id = `call_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -287,6 +291,7 @@ export function startFakeLlm(
         return
       }
       write(chunk({ role: 'assistant', ...(lead ? { content: lead } : {}) }))
+      if (reasoning) write(chunk({ reasoning }))
       await sleep(delay)
       write(
         chunk({
@@ -428,6 +433,22 @@ export function startFakeLlm(
         summary: `Chama-se ${m[1]}`,
         ops: [{ op: 'add', fact: `O usuário se chama ${m[1]}` }]
       })
+    }
+
+    // "/chain" (trilho do agente): três chamadas seguidas sem texto entre elas — com raciocínio na
+    // 1ª e na 3ª — e a resposta final com raciocínio (respostas só de passos, uma depois da outra)
+    if (text.startsWith('/chain')) {
+      const userAt = msgs.map((m) => m.role).lastIndexOf('user')
+      const steps = msgs.slice(userAt + 1).filter((m) => m.role === 'tool').length
+      if (steps < 3)
+        return toolCall(
+          'datetime',
+          {},
+          '',
+          steps === 1 ? '' : `Passo ${steps + 1}: conferir a hora de novo.`
+        )
+      await streamText('Pronto: três passos seguidos no mesmo trilho.', 'Fechando a resposta.')
+      return
     }
 
     if (toolResult !== null) {

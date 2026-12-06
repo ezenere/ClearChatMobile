@@ -3,7 +3,7 @@
 // (`branch.edit`), apagar (`message.delete`), regenerar (`branch.regenerate`) e, num erro no fim
 // do caminho, tentar de novo / compactar e tentar de novo.
 import * as Clipboard from 'expo-clipboard'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { isBranchEditable } from '@shared/branches'
 import { contentText } from '@shared/attachments'
@@ -59,7 +59,9 @@ export function MessageActionsSheet({
   canRegenerate,
   trailingError,
   onClose,
-  h
+  h,
+  deleteRequest,
+  onDeleteRequestDone
 }: {
   msg: StoredMessage | null
   depth: number
@@ -69,6 +71,9 @@ export function MessageActionsSheet({
   trailingError: boolean
   onClose: () => void
   h: MessageActionHandlers
+  /** "Apagar" pedido fora da folha (passo aberto do trilho): a mesma confirmação. */
+  deleteRequest?: StoredMessage | null
+  onDeleteRequestDone?: () => void
 }) {
   const st = useStyles()
   const toast = useToast()
@@ -76,6 +81,13 @@ export function MessageActionsSheet({
   const [draft, setDraft] = useState('')
   const [selecting, setSelecting] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<StoredMessage | null>(null)
+  // pedido de fora (passo do trilho) com as ações bloqueadas: avisa em vez de confirmar
+  const toDelete = deleting ?? (canAct ? null : (deleteRequest ?? null))
+  useEffect(() => {
+    if (!deleteRequest || !canAct) return
+    toast(canAct, 'warning')
+    onDeleteRequestDone?.()
+  }, [deleteRequest, canAct, toast, onDeleteRequestDone])
   const [busy, setBusy] = useState(false)
   const text = msg ? editableText(msg.message) || contentText(msg.message.content as never) : ''
   const branch = !!msg && isBranchEditable(msg, depth)
@@ -258,16 +270,22 @@ export function MessageActionsSheet({
         </View>
       </Sheet>
       <ConfirmDialog
-        visible={!!deleting}
+        visible={!!toDelete}
         title="Apagar mensagem?"
         message="A mensagem some no host e em todos os seus aparelhos. Não dá para desfazer."
         confirmLabel="Apagar"
         destructive
         busy={busy}
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          setDeleting(null)
+          onDeleteRequestDone?.()
+        }}
         onConfirm={() => {
-          if (!deleting) return
-          void run(() => h.remove(deleting)).then(() => setDeleting(null))
+          if (!toDelete) return
+          void run(() => h.remove(toDelete)).then(() => {
+            setDeleting(null)
+            onDeleteRequestDone?.()
+          })
         }}
       />
     </>

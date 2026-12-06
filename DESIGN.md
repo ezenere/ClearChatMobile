@@ -178,12 +178,23 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
 - **Passos** (ferramentas, raciocínio, subagentes, memória, perguntas): cada chamada é um passo
   próprio, **sem caixa**: cabeçalho de 36 px (chevron 14 que gira, ícone 16 `subtle`, nome 14/500 `fg`,
   resumo 14 `subtle` — mono só no comando —, estado 12 à direita), pressionado `hover` raio 8. Corpo
-  aberto recuado com uma linha de 1 px `border` à esquerda; argumentos e saída em bloco `control`
-  raio 12 **sem borda** (mono 12.5/18, altura máx. 220, rola). Só o passo que **pede algo**
-  (aprovação, pergunta) tem moldura: fundo `warningSoft` 8% + anel `warning` 30%, raio 16.
-- **Metadados e ações** (modelo · tokens · cache · custo · tempo, hora, copiar): escondidos; **tocar
-  na mensagem** mostra/esconde a linha (o celular não tem hover — o desktop mostra no hover). Uma
-  mensagem por vez. Pressionar longo continua abrindo o menu, se a mensagem tiver.
+  aberto com argumentos e saída em bloco `control` raio 12 **sem borda** (mono 12.5/18, altura máx.
+  220, rola). Só o passo que **pede algo** (aprovação, pergunta) tem moldura: fundo `warningSoft` 8% +
+  anel `warning` 30%, raio 16.
+- **Trilho do agente** (= desktop, pedido do usuário 2026-12-06; `src/chat/rail.ts` +
+  `RailNode` em `MessageRow.tsx`): o **raciocínio** e as **chamadas de tool** são nós — bolinha de 7 na
+  coluna de 16 · passo —, ligados por uma linha de 1 `borderStrong`; respostas seguidas do turno que
+  terminam/começam num passo continuam a **mesma linha** (`railLinks` da lista → `rail` de cada
+  linha): 4 entre nós da mesma resposta, 16 entre respostas; no trilho o corpo aberto perde a linha
+  lateral própria (`InRail`). **Texto do agente**, notas e erros ficam fora do trilho, normais. Sem
+  hora à esquerda e, no trilho, sem chevron (bolinha + ícone; o pressionado indica que abre): **tocar no passo** mostra no fim as informações da resposta (modelo · tokens ·
+  custo · tempo · hora) e só **Copiar** (o passo) e **Apagar** (`StepFooter`). Bolinha: raciocínio
+  `faint` (pensando: `accentStrong`), rodando `accentStrong`, ok `success`, erro/negada `danger`,
+  pedindo algo `warning`.
+- **Hora sempre; informações e opções ao tocar**: a hora do texto (seus balões e as respostas do
+  agente) fica sempre à direita; **tocar na mensagem** mostra/esconde as informações (modelo · tokens ·
+  cache · custo · tempo) e Copiar — o celular não tem hover. Uma mensagem por vez. Pressionar longo
+  continua abrindo o menu de ações.
 - **Separador de dia** e **marcadores de sistema** (chamada, compactação): centralizados, 13
   `subtle`, pílula `hover` opcional, sem linhas laterais.
 - **Código**: nunca moldura dentro de moldura. Na folha: bloco `surface` raio 12 sem borda, cabeçalho
