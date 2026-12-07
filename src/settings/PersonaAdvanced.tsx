@@ -13,6 +13,7 @@ import {
   normalizeAppSignatureId,
   resolveAppSignatureHeaders
 } from '@shared/appSignatures'
+import { autoCompactThreshold } from '@shared/context'
 import { DEFAULT_COMPACT_PROMPT, DEFAULT_COMPACT_THRESHOLD } from '@shared/defaults'
 import type { ChatConfig } from '@shared/types'
 import { environmentBlock } from '@/agent/request'
@@ -20,6 +21,7 @@ import { FieldLabel, Multiline, NumberField, Row } from '@/settings/ui'
 import { Chip, Chips } from '@/ui/Help'
 import { TextButton } from '@/ui/Button'
 import { Card, ToggleRow } from '@/ui/Card'
+import { Switch } from '@/ui/Switch'
 import { TextField } from '@/ui/TextField'
 import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 import { useSurface } from '@/ui/surface'
@@ -49,15 +51,43 @@ const plainLabel: LabelFn = (title, _units, right, help) => (
   </FieldLabel>
 )
 
-/** Janela de contexto (manual), limite da compactação e prompt de compactação. */
+/** O limite da automática (1.21.0) de uma config parcial (persona): sem sugestão, o padrão. */
+const autoPctOf = (cfg: Partial<ChatConfig>): number =>
+  Math.round(
+    autoCompactThreshold({
+      compactThreshold: cfg.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD,
+      autoCompactThreshold: cfg.autoCompactThreshold
+    }) * 100
+  )
+
+/**
+ * "automática em N%" dos resumos (protocolo 1.21.0, §4.3.6): o limite próprio da automática, ou o da
+ * sugestão sem ele (= desktop `compactionSummary`).
+ */
+export function autoCompactText(cfg: Partial<ChatConfig>): string {
+  if (!cfg.autoCompact) return 'automática: não'
+  return `automática em ${autoPctOf(cfg)}%`
+}
+
+/**
+ * Janela de contexto (manual), limite da sugestão, "Compactar automaticamente em [ ] %" (o limite
+ * próprio da automática — 1.21.0 — com a chave na mesma linha; vazio = o da sugestão) e prompt de
+ * compactação.
+ */
 export function ContextEditor({ cfg, patch, label = plainLabel, where = 'nesta persona' }: Props) {
   const st = useStyles()
   const override = cfg.contextWindow != null && cfg.contextWindow > 0
   const pct = Math.round((cfg.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)
+  const autoPct = cfg.autoCompactThreshold != null ? autoPctOf(cfg) : null
   const [promptOpen, setPromptOpen] = useState(cfg.compactPrompt != null)
   return (
     <>
-      {label('Janela e compactação', ['contextWindow', 'compactThreshold', 'autoCompact'])}
+      {label('Janela e compactação', [
+        'contextWindow',
+        'compactThreshold',
+        'autoCompact',
+        'autoCompactThreshold'
+      ])}
       <Group>
         <ToggleRow
           key="override"
@@ -90,13 +120,29 @@ export function ContextEditor({ cfg, patch, label = plainLabel, where = 'nesta p
           }
           testID="persona-compact-threshold"
         />
-        <ToggleRow
+        <NumberField
           key="auto"
-          title="Compactar automaticamente"
-          help="Sessão principal, ao atingir o limite. Subagentes: sempre."
-          value={!!cfg.autoCompact}
-          onChange={(autoCompact) => patch({ autoCompact })}
-          testID="persona-autocompact"
+          label="Compactar automaticamente em"
+          help={
+            'A sessão principal compacta sozinha ao atingir este limite (com a chave ligada); os subagentes compactam sempre.\nVazio = o mesmo limite da sugestão.'
+          }
+          value={autoPct}
+          // vazio: mostra o valor da sugestão (o que vale) e grava null
+          placeholder={String(pct)}
+          min={10}
+          max={100}
+          suffix="%"
+          disabled={!cfg.autoCompact}
+          onChange={(v) => patch({ autoCompactThreshold: v == null ? null : v / 100 })}
+          testID="persona-autocompact-threshold"
+          trailing={
+            <Switch
+              value={!!cfg.autoCompact}
+              onValueChange={(autoCompact) => patch({ autoCompact })}
+              accessibilityLabel="Compactar automaticamente"
+              testID="persona-autocompact"
+            />
+          }
         />
       </Group>
       {label(

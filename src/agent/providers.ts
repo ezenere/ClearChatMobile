@@ -16,6 +16,7 @@ import type { ModelInfo, Provider } from '@shared/types'
 import { adapterFor } from '@vendor/desktop/agent/adapters'
 import { fetchAnthropicModels } from '@vendor/desktop/agent/adapters/anthropic'
 import { readableError } from '@vendor/desktop/agent/llm'
+import { hasModelNames, recordModelNames } from './modelNames'
 
 const CACHE_MS = 5 * 60_000
 const cache = new Map<string, { at: number; key: string; models: ModelInfo[] }>()
@@ -182,7 +183,26 @@ export async function listModels(provider: Provider): Promise<ModelInfo[]> {
   if (c && c.key === key && Date.now() - c.at < CACHE_MS) return c.models
   const models = await fetchModels(provider)
   cache.set(provider.id, { at: Date.now(), key, models })
+  recordModelNames(provider.id, models)
   return models
+}
+
+const warmed = new Map<string, number>()
+const WARM_RETRY_MS = 10 * 60_000
+
+/**
+ * Busca em segundo plano a lista do provedor para a tela ter os nomes dos modelos (1.21.0) — no
+ * máximo uma tentativa a cada 10 min por provedor; só provedores de chat que listam por /models (os
+ * motores de assinatura listam no computador; a ElevenLabs é voz).
+ */
+export function warmModelNames(provider: Provider | null | undefined): void {
+  if (!provider || hasModelNames(provider.id)) return
+  const k = providerKind(provider)
+  if (!isChatProvider(provider) || isDeviceLoginKind(k)) return
+  const last = warmed.get(provider.id) ?? 0
+  if (Date.now() - last < WARM_RETRY_MS) return
+  warmed.set(provider.id, Date.now())
+  void listModels(provider).catch(() => undefined)
 }
 
 /** Item do /models em cache (sem rede) — parâmetros aceitos; desconhecido → undefined (= todos). */

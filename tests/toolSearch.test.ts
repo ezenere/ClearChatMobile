@@ -1602,8 +1602,12 @@ describe('(D) runner com provedores falsos (Anthropic /v1/messages, OpenRouter /
     const native = (a.message as any).native
     expect(native.kind).toBe('openrouter')
     expect(native.content.some((b: any) => b.type === 'openrouter_tool_search_result')).toBe(true)
+    // as DUAS respostas do turno (a da tool e a final) buscam o custo: espera as duas, senão o GET
+    // da final pode cair depois do `g0` abaixo (corrida que deixava o teste intermitente)
+    const answers = msgs.filter((m) => m.message.role === 'assistant')
+    expect(answers.length).toBeGreaterThan(1)
     await until(
-      () => h.stack.repo.get(a.id)?.meta.usage?.cost === 0.0077,
+      () => answers.every((m) => h.stack.repo.get(m.id)?.meta.usage?.cost === 0.0077),
       8000,
       'custo do /generation'
     )

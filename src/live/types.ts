@@ -1,5 +1,6 @@
 // Chats só ao vivo (SYNC_PROTOCOL.md §23, desde 1.8.0): tipos, constantes e leitura defensiva do
 // anúncio (`LiveChatInfo`, §23.4) e dos itens do histórico (`LiveItem`, §23.5). Puro.
+import { modelNameFor } from '@shared/models'
 
 /** Capacidade do `hello`/`welcome` (§10.3). */
 export const LIVE_CAP = 'live_chats'
@@ -29,7 +30,13 @@ export interface LiveChatInfo {
   chatId: string
   title: string
   persona: { id: string; name: string; icon: string } | null
-  model: { providerId: string | null; providerName: string | null; model: string | null }
+  model: {
+    providerId: string | null
+    providerName: string | null
+    model: string | null
+    /** Desde 1.21.0: nome legível do `model` (§4.3.8), ≤ MODEL_NAME_MAX_CHARS. */
+    modelName?: string | null
+  }
   status: LiveStatus
   pending: { approvals: number; questions: number; retries: number }
   usesLocalTools: boolean
@@ -102,7 +109,8 @@ export function parseLiveInfo(p: Record<string, unknown>, chatId: string): LiveC
     model: {
       providerId: str(m.providerId),
       providerName: str(m.providerName),
-      model: str(m.model)
+      model: str(m.model),
+      modelName: modelNameFor(str(m.model), str(m.modelName)) ?? null
     },
     status,
     pending: {
@@ -131,12 +139,4 @@ export function parseLiveItem(v: unknown): LiveItem | null {
   else if (isSafeInt(v.large, 1)) out.large = v.large
   else return null
   return out
-}
-
-/** Status exibido de um chat ao vivo (lista). */
-export function liveStatusText(info: LiveChatInfo, hostStatus: 'online' | 'grace'): string {
-  if (hostStatus === 'grace') return 'reconectando…'
-  if (info.status === 'waiting') return 'aguardando você'
-  if (info.status === 'running') return 'rodando'
-  return 'ocioso'
 }

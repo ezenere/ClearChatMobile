@@ -33,6 +33,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { handleVoice, loadFixtures, type FakeVoiceState, type VoiceFixture } from './fakeVoice.ts'
 import { CALL_END_NOTE, CALL_START_NOTE } from '@shared/voiceCallMarks'
+import { INTERRUPT_NOTICE } from '@shared/interrupted'
 
 type Msg = { role: string; content?: unknown; tool_calls?: unknown[]; tool_call_id?: string }
 
@@ -46,6 +47,8 @@ export interface FakeLlm {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const withoutCallNote = (t: string): string => {
+  // o aviso de interrupção (protocolo 1.21.0, @shared/interrupted) vem antes das notas da chamada
+  if (t.startsWith(INTERRUPT_NOTICE)) t = t.slice(INTERRUPT_NOTICE.length).trim()
   for (const n of [CALL_START_NOTE, CALL_END_NOTE])
     if (t.startsWith(n)) return t.slice(n.length).trim()
   return t

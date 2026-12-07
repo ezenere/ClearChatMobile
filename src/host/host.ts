@@ -629,7 +629,9 @@ export class HostService {
   /** Recusas do push que mudam o estado do host. */
   onPushError(chatId: string, code: string): void {
     if (code === 'not_host') this.windows.delete(chatId)
-    if (code === 'gone') void this.d.runner.stopChat(chatId, true).catch(() => undefined)
+    // chat apagado no servidor: parada quieta (sem o marcador da interrupção)
+    if (code === 'gone')
+      void this.d.runner.stopChat(chatId, true, undefined, true).catch(() => undefined)
     if (code === 'chat_diverged')
       this.d.notice?.({
         chatId,
@@ -846,7 +848,9 @@ export class HostService {
           chatId,
           items.map((q) => ({ id: q.id, sessionId: q.sessionId, json: JSON.stringify(q) }))
         )
-      await this.d.runner.stopChat(chatId, true, 'interrupted').catch(() => undefined)
+      // parada quieta (sem o marcador da interrupção, §4.3.8): quem parou foi o sistema suspendendo o
+      // app, não você cortando a resposta — o parcial com texto fica `interrupted` como sempre
+      await this.d.runner.stopChat(chatId, true, 'interrupted', true).catch(() => undefined)
     }
     // sem temporizadores aqui: no segundo plano o Android pausa os timers do JS
     for (const chatId of chats) {

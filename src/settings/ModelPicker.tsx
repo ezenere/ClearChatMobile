@@ -7,7 +7,9 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { isChatProvider } from '@shared/providerKinds'
 import type { ModelInfo, Provider } from '@shared/types'
 import { describeError } from '@/account/errors'
-import { listModels } from '@/agent/providers'
+import { modelLabel } from '@shared/models'
+import { listModels, warmModelNames } from '@/agent/providers'
+import { useModelLabel } from '@/chat/useModelLabel'
 import { useRouter } from 'expo-router'
 import { Chip, type ChipTone } from '@/ui/Help'
 import { Sheet } from '@/ui/Sheet'
@@ -147,23 +149,22 @@ export function ModelPicker({
           testID={`model-${m.id}`}
         >
           <View style={st.flex}>
+            {/* o nome do modelo; a chave (id) embaixo, com o contexto */}
             <Text
               style={[st.modelId, m.id === model && { color: colors.accentStrong }]}
               numberOfLines={1}
             >
-              {m.id}
+              {modelLabel(m.id, m.name)}
             </Text>
-            {m.name || m.contextLength ? (
-              <Text style={st.sub} numberOfLines={1}>
-                {[
-                  m.name,
-                  m.contextLength ? `${Math.round(m.contextLength / 1000)}k` : null,
-                  m.supportsTools === false ? 'sem tools' : null
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            ) : null}
+            <Text style={st.sub} numberOfLines={1}>
+              {[
+                m.id,
+                m.contextLength ? `${Math.round(m.contextLength / 1000)}k` : null,
+                m.supportsTools === false ? 'sem tools' : null
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
           </View>
           {m.id === model ? (
             <Ionicons name="checkmark" size={20} color={colors.accentStrong} />
@@ -218,6 +219,9 @@ export function ModelField({
   const missing = !!value?.providerId && !current
   const info =
     models.pid === value?.providerId ? models.list?.find((m) => m.id === value?.model) : null
+  // o nome do modelo no título (1.21.0): a lista em cache do provedor (aquecida sem abrir a folha)
+  useEffect(() => warmModelNames(current), [current])
+  const name = useModelLabel(value?.model, info?.name, value?.providerId)
   return (
     <>
       <Pressable
@@ -242,7 +246,7 @@ export function ModelField({
         <View style={st.cardText}>
           <Text style={[st.cardTitle, !chat.length && { color: colors.warning }]} numberOfLines={1}>
             {value?.model && !missing
-              ? value.model
+              ? name
               : chat.length
                 ? placeholder
                 : '⚠ Sem provedor de chat · Cadastrar'}
@@ -251,7 +255,7 @@ export function ModelField({
             <Text style={st.sub} numberOfLines={2}>
               {missing
                 ? 'O provedor deste modelo não existe mais.'
-                : `${current!.name}${info?.contextLength ? ` · ${Math.round(info.contextLength / 1000)}k de contexto` : ''}`}
+                : `${current!.name}${name !== value?.model ? ` · ${value?.model}` : ''}${info?.contextLength ? ` · ${Math.round(info.contextLength / 1000)}k de contexto` : ''}`}
             </Text>
           ) : null}
           {note ? (

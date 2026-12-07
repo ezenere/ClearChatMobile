@@ -2,8 +2,12 @@
 // normativo (§4.3.8) com a troca de versão só na tela, linhas da lista (separador de dia, fronteira
 // de compactação, ‹ i/n › acima das mensagens que não o mostram no rodapé) e os mapas de apoio
 // (resultado de cada tool call, subsessão de cada delegate_task). Mesma lógica do MessageList do desktop.
+// Troca de modelo/provedor (protocolo 1.21.0, §4.3.8 — `modelSwitchIds`): a linha da 1ª resposta do
+// par novo leva `modelSwitch` e desenha o separador "⇄ Agora: …" DENTRO dela (como a pílula do dia):
+// nenhuma linha nova, então a janela de mensagens e as âncoras da rolagem não mudam.
 import { selectionToReach, selEquals, type BranchSel, type SiblingInfo } from '@shared/branches'
 import { isDisplayOnly, latestBoundaryIndex } from '@shared/context'
+import { modelSwitchIds } from '@shared/models'
 import { isSiblingKind } from '@shared/siblings'
 import type { Session, StoredMessage, StreamDraft } from '@shared/types'
 import { branchView } from '@vendor/renderer/branchView'
@@ -36,6 +40,8 @@ export type Row =
       dayStart: boolean
       /** ‹ i/n › numa linha acima (mensagens que não o mostram no rodapé). */
       switcherAbove: boolean
+      /** Resposta com outro modelo/provedor que a anterior (separador "Agora: …" acima, 1.21.0). */
+      modelSwitch?: boolean
     }
   | { kind: 'divider'; key: string; type: 'divider'; count: number; showOld: boolean }
   /**
@@ -164,6 +170,8 @@ export function buildSessionView(
   const activeMsgs = boundary > 0 ? path.slice(boundary) : path
   const shown = [...(showOld ? oldMsgs : []), ...activeMsgs].filter((m) => !hidden(m))
   const starts = dayStarts(shown)
+  // sobre o caminho inteiro: a 1ª resposta ativa compara com a última compactada (= desktop)
+  const switches = modelSwitchIds(path)
 
   const rows: Row[] = []
   const push = (m: StoredMessage, old: boolean) => {
@@ -178,7 +186,8 @@ export function buildSessionView(
       msg: m,
       old,
       dayStart: starts.has(m.id),
-      switcherAbove: siblings.has(m.id) && (hidden(m) || !nativeSwitcher(m, session.depth))
+      switcherAbove: siblings.has(m.id) && (hidden(m) || !nativeSwitcher(m, session.depth)),
+      modelSwitch: switches.has(m.id)
     })
   }
   const oldRows = oldMsgs.filter((m) => !hidden(m) || siblings.has(m.id)).length

@@ -38,6 +38,7 @@ import { MemoryConfigEditor, type MemoryEditorPart } from '@/settings/MemoryConf
 import { ModelField, chatProvidersOf, useModels, type ModelsState } from '@/settings/ModelPicker'
 import { ParamsEditor, withParam } from '@/settings/ParamsEditor'
 import {
+  autoCompactText,
   ComputerOptions,
   ContextEditor,
   EnvironmentOption,
@@ -451,7 +452,7 @@ const PERSONA_SPEC: ConfigSpec<PersonaCtx> = {
   },
   'chat/compaction': {
     summary: (c) =>
-      `Sugerir em ${Math.round((c.cfg.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)}% · automática: ${c.cfg.autoCompact ? 'sim' : 'não'}`,
+      `Sugerir em ${Math.round((c.cfg.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)}% · ${autoCompactText(c.cfg)}`,
     render: (c) => <ContextEditor cfg={c.cfg} patch={c.patch} />
   },
   'chat/root': {

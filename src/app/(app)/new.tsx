@@ -19,6 +19,7 @@ import { describeError } from '@/account/errors'
 import { useSession } from '@/account/react'
 import { readAt, settings as settingsService } from '@/settings/react'
 import { ChatAvatar } from '@/chat/ChatBits'
+import { useModelLabel } from '@/chat/useModelLabel'
 import { store } from '@/data/native'
 import { MOBILE_TOOLS } from '@/agent/request'
 import { locationToolHelp, toolLabel } from '@/agent/toolLabels'
@@ -133,6 +134,8 @@ export default function NewChatScreen() {
   const models = useModels(provider)
   const modelList = models.pid === providerId ? models.list : null
   const info = modelList?.find((m) => m.id === model) ?? null
+  // o nome do modelo (1.21.0), não a chave — a chave fica embaixo
+  const modelName = useModelLabel(model, info?.name, providerId)
   const engines = searchPlan((id) => store.setting(id)).map((e) => ENGINE_META[e.id].label)
   // busca nativa (1.12.0): o modo com o provedor + modelo + tools do formulário (o da 1ª request)
   const tv = useToolSearchCapsVersion()
@@ -262,10 +265,11 @@ export default function NewChatScreen() {
               </View>
               <View style={st.flex}>
                 <Text style={st.cardTitle} numberOfLines={1}>
-                  {model || 'Escolher modelo'}
+                  {modelName || 'Escolher modelo'}
                 </Text>
                 <Text style={st.cardSub} numberOfLines={1}>
                   {provider ? provider.name : 'Sem provedor'}
+                  {model && modelName !== model ? ` · ${model}` : ''}
                   {info?.contextLength
                     ? ` · ${Math.round(info.contextLength / 1000)}k de contexto`
                     : ''}

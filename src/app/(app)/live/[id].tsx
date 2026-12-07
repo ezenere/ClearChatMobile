@@ -1,5 +1,5 @@
 // Chat só ao vivo de outro dispositivo (SYNC_PROTOCOL.md §23.5–§23.7, §23.10): aparece na seção
-// "Ao vivo em <host>" enquanto o app do host está aberto, conectado e desbloqueado. O histórico vem
+// do host (ícone + nome) enquanto o app do host está aberto, conectado e desbloqueado. O histórico vem
 // do host sob demanda e fica SÓ EM MEMÓRIA (nada no banco, em arquivos, no cache de imagens nem no
 // índice de busca); as atualizações vêm pelo stream (`rec`). Controle remoto completo: enviar (com
 // anexos mandados ao host por `attach.put`), fila, ⚡, parar, aprovações, perguntas, retry, versões,
@@ -21,8 +21,11 @@ import { describeError } from '@/account/errors'
 import { toolLabel } from '@/agent/toolLabels'
 import { ChatAvatar, RenameDialog } from '@/chat/ChatBits'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
+import { lastTypedKey } from '@/chat/follow'
 import { railPlanWindow } from '@/chat/rail'
 import { useMessageWindow } from '@/chat/useMessageWindow'
+import { useModelLabel } from '@/chat/useModelLabel'
+import { warmModelNames } from '@/agent/providers'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -44,7 +47,7 @@ import { liveAttachmentSource } from '@/live/attachSource'
 import { liveTempFile } from '@/live/native'
 import { live, useLiveChat, useLiveNotices } from '@/live/react'
 import { LiveService, type LiveNotice } from '@/live/service'
-import { liveStatusText } from '@/live/types'
+import { activityOf, liveActivity } from '@/chat/activity'
 import { BUSY_STATUS, liveStatus } from '@/remote/mirror'
 import { remote } from '@/remote/react'
 import { setOpenChat } from '@/push/task'
@@ -53,6 +56,7 @@ import { Button, IconButton } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { BottomInset } from '@/ui/BottomBar'
 import { Sheet, SheetItem } from '@/ui/Sheet'
+import { StatusDot } from '@/ui/StatusDot'
 import { useToast } from '@/ui/Toast'
 import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
@@ -64,6 +68,8 @@ interface SendingItem {
   sessionId: string
   text: string
   files: number
+  /** A última mensagem digitada da sessão quando esta foi enviada (outra = a gravada já chegou). */
+  after: string | null
 }
 
 type Gone = { reason: string; hostName: string; title: string } | null
@@ -100,7 +106,6 @@ export default function LiveChatScreen() {
   const [confirmStopSubs, setConfirmStopSubs] = useState(false)
   const [dismissedError, setDismissedError] = useState<string | null>(null)
   const list = useRef<FlashListRef<Row>>(null)
-  const stick = useRef(true)
   const now = useNow()
 
   // §22.7: com o chat aberto, os avisos dele não aparecem
@@ -215,10 +220,6 @@ export default function LiveChatScreen() {
     setSessionId(s)
     setLocalSel(null)
   }, [])
-  const shownSession = view?.session.id
-  useEffect(() => {
-    stick.current = true
-  }, [shownSession])
   // ---------------- arquivos do host citados (protocolo 1.13.0) ----------------
 
   /** Os arquivos do host estão ao alcance (o mesmo critério do botão "Arquivos do host"). */
@@ -291,30 +292,30 @@ export default function LiveChatScreen() {
     !!view &&
     lc.phase !== 'loading' &&
     (view.session.depth === 0 || !!live.history(id)?.sessionLoaded(view.session.id))
+  /** A última mensagem digitada da sessão (o "enviando…" sai quando a gravada chega). */
+  const typedKey = useMemo(() => lastTypedKey(view?.rows ?? NO_ROWS), [view])
+  /** Envio e rascunho: sempre no fim (só aparecem com a janela no fim). */
+  const tail = useMemo<Row[]>(() => {
+    const out: Row[] = []
+    for (const s of sending)
+      // a gravada já chegou (neste celular ela entra antes de o envio terminar): uma só na lista
+      if (s.sessionId === sid && s.after === typedKey)
+        out.push({ kind: 'sending', key: s.key, type: 'sending', text: s.text, files: s.files })
+    if (draft)
+      out.push({ kind: 'draft', key: `draft-${sid}`, type: 'draft', draft, sessionId: sid, clock })
+    return out
+  }, [sending, draft, clock, sid, typedKey])
+  // a rolagem acompanha a resposta e o envio leva a sua mensagem ao topo (src/chat/follow.ts)
   const mw = useMessageWindow(
     sid,
     view?.rows ?? NO_ROWS,
     view?.hiddenRows ?? 0,
     windowReady,
     list,
-    stick
+    tail
   )
   const attached = mw.r.attached
-  const resetWindow = mw.reset
-  /** Envio e rascunho: sempre no fim (só aparecem com a janela no fim). */
-  const tail = useMemo<Row[]>(() => {
-    const out: Row[] = []
-    for (const s of sending)
-      if (s.sessionId === sid)
-        out.push({ kind: 'sending', key: s.key, type: 'sending', text: s.text, files: s.files })
-    if (draft)
-      out.push({ kind: 'draft', key: `draft-${sid}`, type: 'draft', draft, sessionId: sid, clock })
-    return out
-  }, [sending, draft, clock, sid])
-  const rows = useMemo<Row[]>(
-    () => (attached && tail.length ? [...mw.shown, ...tail] : mw.shown),
-    [attached, tail, mw.shown]
-  )
+  const onSent = mw.sent
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
   // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
@@ -363,11 +364,17 @@ export default function LiveChatScreen() {
       const key = `s${Date.now()}`
       setSending((x) => [
         ...x,
-        { key, sessionId: sid, text: input.text, files: input.attachments.length }
+        {
+          key,
+          sessionId: sid,
+          text: input.text,
+          files: input.attachments.length,
+          after: typedKey
+        }
       ])
-      stick.current = true
-      // lendo lá atrás: a sua mensagem e a resposta aparecem na última página
-      if (!attached) resetWindow()
+      // a mensagem sobe até o topo com espaço para a resposta (lendo lá atrás: a janela volta para a
+      // última página)
+      onSent()
       try {
         const r = await remote.send(
           id,
@@ -387,7 +394,7 @@ export default function LiveChatScreen() {
         setSending((x) => x.filter((s) => s.key !== key))
       }
     },
-    [id, sid, busy, toast, attached, resetWindow]
+    [id, sid, busy, toast, onSent, typedKey]
   )
 
   const handlers = useMemo<MessageActionHandlers>(
@@ -420,6 +427,17 @@ export default function LiveChatScreen() {
   const curModel = typeof cfg.model === 'string' ? cfg.model : ''
   const pickerProvider = providers.find((p) => p.id === (pickProvider || curProvider)) ?? null
   const models = useModels(modelPicker ? pickerProvider : null)
+  // o modelo pelo nome (1.21.0): o do anúncio do host, senão a lista deste aparelho
+  const curModelName = useModelLabel(
+    curModel,
+    entry?.info.model.model === curModel ? entry?.info.model.modelName : null,
+    curProvider
+  )
+  const curProviderName = providers.find((p) => p.id === curProvider)?.name ?? null
+  useEffect(
+    () => warmModelNames(providers.find((p) => p.id === curProvider)),
+    [providers, curProvider]
+  )
 
   // ---------------- estado derivado ----------------
 
@@ -464,9 +482,22 @@ export default function LiveChatScreen() {
   // o último título conhecido fica na tela depois que o chat sai da lista (só em memória)
   const title = chatTitle(loaded?.chat.title ?? entry?.info.title ?? gone?.title)
   const hostOnline = entry?.host.status === 'online' && !entry.stale
-  const badge = entry
-    ? `Ao vivo em ${entry.host.name} · ${entry.stale ? 'reconectando…' : liveStatusText(entry.info, entry.host.status)}`
-    : `Ao vivo em ${hostName}`
+  // só o ícone + o nome do host; na queda, "Reconectando <host>" (como na lista)
+  const reconnecting = !!entry && !hostOnline
+  const badge = reconnecting ? `Reconectando ${hostName}` : hostName
+  // a bolinha: o estado do CHAT — o stream ao vivo quando aberto, senão o anúncio (§23.4)
+  const pend = liveView
+    ? liveView.approvals.length + liveView.questions.length + liveView.retries.length
+    : 0
+  const activity =
+    !entry || reconnecting
+      ? null
+      : liveView && loaded
+        ? activityOf(
+            sessions.map((s) => liveStatus(s, liveView, entry.running)),
+            pend
+          )
+        : liveActivity(entry.info.status, false)
 
   const header = (
     <View style={st.header}>
@@ -488,20 +519,13 @@ export default function LiveChatScreen() {
           {title}
         </Text>
         <View style={st.badgeRow} testID="live-badge">
-          <View
-            style={[
-              st.dot,
-              {
-                backgroundColor: !hostOnline
-                  ? colors.warning
-                  : entry?.running
-                    ? colors.accentStrong
-                    : colors.success
-              }
-            ]}
+          <StatusDot activity={activity} size={7} testID={`chat-activity-${activity ?? 'idle'}`} />
+          <Ionicons
+            name="radio-outline"
+            size={13}
+            color={hostOnline ? colors.accentStrong : colors.faint}
           />
-          <Ionicons name="radio-outline" size={13} color={colors.accentStrong} />
-          <Text style={st.liveBadge} numberOfLines={1}>
+          <Text style={[st.liveBadge, !hostOnline && st.liveBadgeAway]} numberOfLines={1}>
             {badge}
           </Text>
         </View>
@@ -662,13 +686,12 @@ export default function LiveChatScreen() {
                 <FlashList
                   key={view.session.id}
                   ref={list}
-                  data={rows}
+                  data={mw.data}
                   keyExtractor={(r) => r.key}
                   getItemType={(r) => r.type}
                   extraData={listExtra}
-                  initialScrollIndex={rows.length ? rows.length - 1 : undefined}
+                  initialScrollIndex={mw.data.length ? mw.data.length - 1 : undefined}
                   {...mw.listProps}
-                  contentContainerStyle={{ paddingTop: 12, paddingBottom: 16 }}
                   ListEmptyComponent={
                     <View style={st.center}>
                       <Text style={st.goneText}>
@@ -854,7 +877,9 @@ export default function LiveChatScreen() {
           <SheetItem
             icon="hardware-chip-outline"
             label="Trocar o modelo"
-            detail={curModel ? `${curModel}` : undefined}
+            detail={
+              curModel ? [curModelName, curProviderName].filter(Boolean).join(' · ') : undefined
+            }
             disabled={!active || busy}
             onPress={() => {
               setMenu(false)
@@ -1030,10 +1055,10 @@ const useStyles = makeStyles((c) => ({
   },
   headText: { flex: 1, gap: 1, paddingHorizontal: spacing.xs },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
   // título 16/600 (sempre com o estado ao vivo embaixo)
   title: { color: c.fg, fontSize: 16, lineHeight: 21, fontWeight: '600' },
-  liveBadge: { color: c.accentStrong, fontSize: 13, lineHeight: 17, flexShrink: 1 },
+  liveBadge: { color: c.subtle, fontSize: 13, lineHeight: 17, flexShrink: 1 },
+  liveBadgeAway: { color: c.faint },
   tabs: { flexGrow: 0 },
   tabsIn: {
     gap: spacing.sm,

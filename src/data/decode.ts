@@ -3,6 +3,7 @@
 import { toBranchSel } from '@shared/branches'
 import { isDisplayOnly } from '@shared/context'
 import { contentText } from '@shared/attachments'
+import { isEmptyInterrupted } from '@shared/interrupted'
 import type { ApiMessage, MessageMeta, Session, StoredMessage } from '@shared/types'
 import { isVoiceCallMarker } from '@vendor/site/data/voice'
 import type { ChatPlain, Plain } from './types'
@@ -86,10 +87,14 @@ export function messagePlainText(m: StoredMessage): string {
   return contentText(msg.content)
 }
 
-/** A mensagem entra na prévia da lista (conversa de verdade, não marcador/erro/resultado de tool)? */
+/**
+ * A mensagem entra na prévia da lista e na busca (conversa de verdade, não marcador/erro/resultado de
+ * tool)? O marcador da interrupção (§4.3.8, 1.21.0) fica de fora: o texto dele é o aviso ao modelo.
+ */
 export function isPreviewable(m: StoredMessage): boolean {
   const role = m.message.role
   if (role !== 'user' && role !== 'assistant') return false
+  if (isEmptyInterrupted(m)) return false
   if (isDisplayOnly(m.meta) && m.meta.kind !== 'voice-call') return false
   if (m.meta.kind === 'compaction') return false
   if (role === 'user' && m.meta.synthetic) return false

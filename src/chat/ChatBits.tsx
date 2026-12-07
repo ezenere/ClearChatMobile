@@ -59,15 +59,21 @@ export function ChatAvatar({ icon, size = 40 }: { icon?: string | null; size?: n
   )
 }
 
-/** "PC de casa" + estado do host; "rodando" com janela aberta. */
+/** Ícone do dispositivo pela plataforma do host (§8.2 `host.platform`). */
+export function deviceIcon(platform: string | null | undefined): IconName {
+  return platform === 'android' || platform === 'ios' ? 'phone-portrait-outline' : 'desktop-outline'
+}
+
+/**
+ * Onde o chat executa: só o ícone + o nome do dispositivo ("Este celular" quando sou eu). Host
+ * reconectando ou offline = esmaecido, sem texto (o estado do CHAT é a bolinha, ui/StatusDot).
+ */
 export function HostBadge({
   state,
-  compact,
   selfId
 }: {
   state: ChatState | null | undefined
-  compact?: boolean
-  /** Id deste aparelho: o host sou eu → "neste celular". */
+  /** Id deste aparelho: o host sou eu → "Este celular". */
   selfId?: string | null
 }) {
   const st = useStyles()
@@ -75,23 +81,24 @@ export function HostBadge({
   const h = state?.host
   if (!h) return null
   const self = !!selfId && h.device_id === selfId
-  const running = !!state?.window
-  const dot =
-    h.status === 'online' ? colors.success : h.status === 'grace' ? colors.warning : colors.faint
+  const away = !self && h.status !== 'online'
+  const name = self ? 'Este celular' : h.name
   return (
-    <View style={st.host} testID="host-badge">
-      <View style={[st.dot, { backgroundColor: running ? colors.accentStrong : dot }]} />
+    <View
+      style={[st.host, away && st.hostAway]}
+      testID="host-badge"
+      accessible
+      accessibilityLabel={
+        away ? `${name}, ${h.status === 'grace' ? 'reconectando' : 'offline'}` : name
+      }
+    >
+      <Ionicons
+        name={self ? 'phone-portrait-outline' : deviceIcon(h.platform)}
+        size={13}
+        color={colors.subtle}
+      />
       <Text style={st.hostText} numberOfLines={1}>
-        {self ? (compact ? 'Este celular' : 'Executando neste celular') : null}
-        {self ? null : compact ? '' : 'Executando em '}
-        {self ? null : h.name}
-        {running
-          ? ' · rodando'
-          : h.status === 'offline'
-            ? ' · offline'
-            : h.status === 'grace'
-              ? ' · reconectando'
-              : ''}
+        {name}
       </Text>
     </View>
   )
@@ -284,7 +291,8 @@ export function ChatActionsSheet({
 
 const useStyles = makeStyles((c) => ({
   avatar: { backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  host: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  host: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
+  hostAway: { opacity: 0.45 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   hostText: { color: c.subtle, fontSize: 13, flexShrink: 1 },
   sync: {

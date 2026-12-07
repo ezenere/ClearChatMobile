@@ -234,7 +234,9 @@ export function NumberField({
   placeholder = 'padrão',
   testID,
   suffix,
-  help
+  help,
+  disabled,
+  trailing
 }: {
   label: string
   value: number | null | undefined
@@ -247,6 +249,10 @@ export function NumberField({
   suffix?: string
   /** O que o número faz / padrão: (?) ao lado do rótulo. */
   help?: ReactNode
+  /** Campo esmaecido e sem edição (ex.: a chave da linha desligada). */
+  disabled?: boolean
+  /** Controle depois do campo (ex.: a chave que liga o que o número ajusta). */
+  trailing?: ReactNode
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -284,9 +290,12 @@ export function NumberField({
         placeholder={placeholder}
         placeholderTextColor={colors.faint}
         keyboardType="decimal-pad"
-        style={st.numInput}
+        editable={!disabled}
+        accessibilityState={{ disabled: !!disabled }}
+        style={[st.numInput, disabled && st.numDisabled]}
       />
-      {suffix ? <Text style={st.numSuffix}>{suffix}</Text> : null}
+      {suffix ? <Text style={[st.numSuffix, disabled && st.numDisabled]}>{suffix}</Text> : null}
+      {trailing}
     </View>
   )
 }
@@ -487,6 +496,8 @@ const useStyles = makeStyles((c, t) => ({
     backgroundColor: c.hover
   },
   numSuffix: { color: c.subtle, fontSize: 14 },
+  // desabilitado: esmaece como os outros controles desabilitados (.42, = Switch)
+  numDisabled: { opacity: 0.42 },
   icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   iconCell: { padding: 3, borderRadius: radius.md },
   iconNone: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },

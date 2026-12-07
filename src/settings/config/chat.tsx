@@ -31,6 +31,7 @@ import type { ParamKey } from '@shared/modelParams'
 import { TOOL_NAMES } from '@shared/tools'
 import type { ChatConfig, ReasoningEffort, ToolName } from '@shared/types'
 import { describeError } from '@/account/errors'
+import { modelDisplay } from '@/agent/modelNames'
 import { MOBILE_TOOLS } from '@/agent/request'
 import { locationToolHelp, toolLabel } from '@/agent/toolLabels'
 import { ChatAvatar } from '@/chat/ChatBits'
@@ -61,6 +62,7 @@ import { MemoryConfigEditor, type MemoryEditorPart } from '@/settings/MemoryConf
 import { ModelField, chatProvidersOf, useModels, type ModelsState } from '@/settings/ModelPicker'
 import { ParamsEditor } from '@/settings/ParamsEditor'
 import {
+  autoCompactText,
   ComputerOptions,
   ContextEditor,
   EnvironmentOption,
@@ -530,7 +532,13 @@ const memoryPart = (part: MemoryEditorPart) =>
 const REQUEST_UNITS = ['cacheEnabled', 'params.extraBody']
 const SMART_UNITS = ['smartApprove', 'acceptEditsInRoot']
 const SENDING_UNITS = ['toolsCompact', 'nativeTools', 'toolsInPrompt', 'toolsPromptText']
-const COMPACTION_UNITS = ['contextWindow', 'compactThreshold', 'autoCompact', 'compactPrompt']
+const COMPACTION_UNITS = [
+  'contextWindow',
+  'compactThreshold',
+  'autoCompact',
+  'autoCompactThreshold',
+  'compactPrompt'
+]
 const toolUnits = (list: readonly string[]) =>
   list.flatMap((t) => [`enabledTools.${t}`, `toolsFull.${t}`])
 
@@ -577,8 +585,14 @@ const sum =
   }
 
 const read = (c: ChatCtx, u: string) => unitValueText(u, readUnit(c.eff, u), c.providerName)
-const modelText = (c: ChatCtx) =>
-  unitValueText('model', { providerId: c.eff.providerId, model: c.eff.model }, c.providerName)
+/** "Nome do modelo (Provedor)" — o nome (1.21.0), não a chave; sem nome conhecido, o id sem o prefixo. */
+const modelText = (c: ChatCtx) => {
+  const m = c.eff.model
+  if (!m) return 'sem modelo'
+  const name = modelDisplay(m, c.info?.name, c.eff.providerId)
+  const p = c.eff.providerId ? c.providerName(c.eff.providerId) : null
+  return p ? `${name} (${p})` : name
+}
 
 // ---------------------------------------------------------------- a árvore
 
@@ -682,7 +696,7 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
     summary: sum(
       'chat/compaction',
       (c) =>
-        `Sugerir em ${Math.round((c.eff.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)}% · automática: ${c.eff.autoCompact ? 'sim' : 'não'}`
+        `Sugerir em ${Math.round((c.eff.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)}% · ${autoCompactText(c.eff)}`
     ),
     render: (c) => <ContextEditor cfg={c.eff} patch={c.patch} label={c.label} where="neste chat" />
   },

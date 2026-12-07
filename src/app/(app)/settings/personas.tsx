@@ -37,6 +37,7 @@ const LABELS: Record<string, string> = {
   contextWindow: 'contexto',
   compactThreshold: 'contexto',
   autoCompact: 'contexto',
+  autoCompactThreshold: 'contexto',
   compactPrompt: 'contexto'
 }
 function summary(p: Preset): string {

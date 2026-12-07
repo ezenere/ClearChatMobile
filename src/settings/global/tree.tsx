@@ -19,6 +19,7 @@ import type { ApprovalSettings } from '@shared/types'
 import { DEFAULT_DELAY_PHRASES } from '@shared/voice'
 import { ENGINE_META, type ApiEngineId } from '@shared/webSearchSettings'
 import { useSession } from '@/account/react'
+import { modelDisplay } from '@/agent/modelNames'
 import { store } from '@/data/native'
 import { useLocationPrefs } from '@/location/react'
 import { APPROVAL_LABEL, PRECISION_LABEL } from '@/location/settings'
@@ -82,7 +83,9 @@ export function settingsSummary() {
       const m = settings.maps()
       return `Previsão: ${WEATHER_PROVIDER_META[m.weatherProvider].label} · Lugares: ${PLACES_PROVIDER_META[m.placesProvider].label}`
     })(),
-    defaults: def?.model ? `Modelo padrão: ${def.model}` : 'Modelo padrão não definido',
+    defaults: def?.model
+      ? `Modelo padrão: ${modelDisplay(def.model, null, def.providerId)}`
+      : 'Modelo padrão não definido',
     voice: (() => {
       const v = readVoiceSettings((id) => settings.setting(id))
       const name = (id: string | null) => providers.find((p) => p.id === id)?.name
@@ -190,7 +193,7 @@ export const GLOBAL_TREE: SettingsNode<GlobalCtx> = {
           title: 'Modelo padrão',
           summary: (c) =>
             c.d.defaultModel
-              ? `${c.providerName(c.d.defaultModel.providerId) ?? '?'} · ${c.d.defaultModel.model}`
+              ? `${c.providerName(c.d.defaultModel.providerId) ?? '?'} · ${modelDisplay(c.d.defaultModel.model, null, c.d.defaultModel.providerId)}`
               : 'Não definido',
           render: () => <DefaultsSections part="model" />
         },
@@ -211,7 +214,10 @@ export const GLOBAL_TREE: SettingsNode<GlobalCtx> = {
             'limite de tokens',
             'prompt de geração do título'
           ],
-          summary: (c) => (c.d.autoTitle.model ? `Modelo: ${c.d.autoTitle.model}` : 'desligado'),
+          summary: (c) =>
+            c.d.autoTitle.model
+              ? `Modelo: ${modelDisplay(c.d.autoTitle.model, null, c.d.autoTitle.providerId)}`
+              : 'desligado',
           render: () => <DefaultsSections part="title" />
         },
         {

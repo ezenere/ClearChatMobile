@@ -26,6 +26,7 @@ export function assistantBlocks(m: StoredMessage): BlockKind[] {
   if (m.message.role !== 'assistant') return []
   const out: BlockKind[] = []
   if (m.message.reasoning || (m.meta.reasoningMs ?? 0) > 0) out.push('reasoning')
+  // o marcador da interrupção (§4.3.8) também é um bloco de texto: só a marca, nunca o `content`
   if (m.message.content || m.meta.voice?.unheard || m.meta.interrupted) out.push('text')
   if (nativeSearches(m.message.native).length) out.push('note')
   for (const tc of m.message.tool_calls ?? [])
@@ -77,7 +78,13 @@ function intern(c: CallRail): CallRail {
  * até a próxima chamada chegar.
  */
 export function railPlanOf(rows: readonly Row[], pending: boolean): Map<string, CallRail> {
-  const plan = planRail(rows.map(entryOf), pending)
+  // o separador da troca de modelo (1.21.0) fecha o trecho: a linha não passa por cima dele (= desktop)
+  const entries = rows.flatMap((r): RailEntry[] =>
+    r.kind === 'message' && r.modelSwitch
+      ? [{ id: '', blocks: null, tools: false }, entryOf(r)]
+      : [entryOf(r)]
+  )
+  const plan = planRail(entries, pending)
   for (const [k, v] of plan) plan.set(k, intern(v))
   return plan
 }

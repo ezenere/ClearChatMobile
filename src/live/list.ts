@@ -1,4 +1,4 @@
-// Lista "Ao vivo em <host>" (SYNC_PROTOCOL.md §23.4): o `live.list` depois de cada `welcome`
+// Lista dos chats ao vivo, por host (SYNC_PROTOCOL.md §23.4): o `live.list` depois de cada `welcome`
 // substitui a lista inteira (eventos `live.*` antes do ack são descartados — já estão nele), os
 // `live.update`/`live.removed`/`live.host` de depois são aplicados por cima, na ordem em que chegam
 // (uma fila só, porque decifrar é assíncrono). Dentro de um epoch, `arev` menor ou igual à conhecida

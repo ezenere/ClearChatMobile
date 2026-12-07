@@ -2,7 +2,7 @@
   "expo": {
     "name": "ClearChat",
     "slug": "clearchat-mobile",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "clearchat",
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.ezenere.clearchat",
-      "versionCode": 4,
+      "versionCode": 6,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-foreground.png",
         "backgroundImage": "./assets/images/adaptive-background.png",

@@ -14,15 +14,18 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApprovalItemDecision } from '@shared/approvalPolicy'
 import { toolLabel } from '@/agent/toolLabels'
+import { warmModelNames } from '@/agent/providers'
 import type { ApiMessage, ApprovalRequest, Session, StoredMessage } from '@shared/types'
 import { regenerateTargets, trailingErrorId } from '@vendor/renderer/branchView'
 import { describeError } from '@/account/errors'
+import { activityOf } from '@/chat/activity'
 import { HostBadge, RenameDialog } from '@/chat/ChatBits'
 import { CallDock, ChatVoiceSheet } from '@/chat/local/CallDock'
 import { CompactSheet } from '@/chat/local/CompactSheet'
 import { DivergencePanel } from '@/chat/local/DivergencePanel'
 import { MemorySheet } from '@/chat/local/MemorySheet'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
+import { lastTypedKey } from '@/chat/follow'
 import { railPlanWindow } from '@/chat/rail'
 import { useMessageWindow } from '@/chat/useMessageWindow'
 import { openHostPath } from '@/chat/chatPaths'
@@ -62,6 +65,7 @@ import { useCallView, useChatVoice, voice } from '@/voice/react'
 import { BottomInset } from '@/ui/BottomBar'
 import { IconButton } from '@/ui/Button'
 import { Sheet, SheetItem } from '@/ui/Sheet'
+import { StatusDot } from '@/ui/StatusDot'
 import { useToast } from '@/ui/Toast'
 import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
@@ -73,6 +77,8 @@ interface SendingItem {
   sessionId: string
   text: string
   files: number
+  /** A última mensagem digitada da sessão quando esta foi enviada (outra = a gravada já chegou). */
+  after: string | null
 }
 
 export default function ChatScreen() {
@@ -138,8 +144,6 @@ export default function ChatScreen() {
   const [confirmStopSubs, setConfirmStopSubs] = useState(false)
   const [dismissedError, setDismissedError] = useState<string | null>(null)
   const list = useRef<FlashListRef<Row>>(null)
-  /** Preso ao fim até o usuário arrastar (imagens/draft que crescem mudam a altura). */
-  const stick = useRef(true)
   const now = useNow()
   const remoteOn = mode === 'remote'
   /** Composer e ações ligados: controle remoto (host online) ou executado neste celular. */
@@ -186,6 +190,11 @@ export default function ChatScreen() {
   const windowOpen = !!state?.window
   const status = session ? liveStatus(session, live, windowOpen) : 'idle'
   const busy = BUSY_STATUS.has(status)
+  // a bolinha do cabeçalho: o estado do CHAT (todas as sessões + pedidos abertos), não a conexão
+  const activity = activityOf(
+    sessions.map((s) => liveStatus(s, live, windowOpen)),
+    (live?.approvals.length ?? 0) + (live?.questions.length ?? 0) + (live?.retries.length ?? 0)
+  )
   const sid = view?.session.id ?? ''
   const hostName = state?.host?.name ?? 'host'
   // §8.9: avisos de ferramentas locais só num chat que já rodou num computador (registro com hostCwd)
@@ -227,10 +236,6 @@ export default function ChatScreen() {
     setSessionId(s)
     setLocalSel(null)
   }, [])
-  const shownSession = view?.session.id
-  useEffect(() => {
-    stick.current = true
-  }, [shownSession])
   const chatTitleOf = useCallback((cid: string) => {
     const p = store.getPlain('chat', cid)
     return p ? chatTitle(typeof p.title === 'string' ? p.title : '') : null
@@ -299,31 +304,24 @@ export default function ChatScreen() {
 
   const draft = live?.drafts[sid] ?? null
   const clock = live?.reasoningClocks[sid]
-  // janela de mensagens (= desktop): só as últimas linhas vão para a lista; o resto monta ao rolar
-  const mw = useMessageWindow(
-    sid,
-    view?.rows ?? NO_ROWS,
-    view?.hiddenRows ?? 0,
-    !!view,
-    list,
-    stick
-  )
-  const attached = mw.r.attached
-  const resetWindow = mw.reset
+  /** A última mensagem digitada da sessão (o "enviando…" sai quando a gravada chega). */
+  const typedKey = useMemo(() => lastTypedKey(view?.rows ?? NO_ROWS), [view])
   /** Envio e rascunho: sempre no fim (só aparecem com a janela no fim). */
   const tail = useMemo<Row[]>(() => {
     const out: Row[] = []
     for (const s of sending)
-      if (s.sessionId === sid)
+      // a gravada já chegou (neste celular ela entra antes de o envio terminar): uma só na lista
+      if (s.sessionId === sid && s.after === typedKey)
         out.push({ kind: 'sending', key: s.key, type: 'sending', text: s.text, files: s.files })
     if (draft)
       out.push({ kind: 'draft', key: `draft-${sid}`, type: 'draft', draft, sessionId: sid, clock })
     return out
-  }, [sending, draft, clock, sid])
-  const rows = useMemo<Row[]>(
-    () => (attached && tail.length ? [...mw.shown, ...tail] : mw.shown),
-    [attached, tail, mw.shown]
-  )
+  }, [sending, draft, clock, sid, typedKey])
+  // janela de mensagens (= desktop): só as últimas linhas vão para a lista; o resto monta ao rolar.
+  // A rolagem acompanha a resposta e o envio leva a sua mensagem ao topo (src/chat/follow.ts).
+  const mw = useMessageWindow(sid, view?.rows ?? NO_ROWS, view?.hiddenRows ?? 0, !!view, list, tail)
+  const attached = mw.r.attached
+  const onSent = mw.sent
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
   // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
@@ -353,11 +351,17 @@ export default function ChatScreen() {
       const key = `s${Date.now()}`
       setSending((x) => [
         ...x,
-        { key, sessionId: sid, text: input.text, files: input.attachments.length }
+        {
+          key,
+          sessionId: sid,
+          text: input.text,
+          files: input.attachments.length,
+          after: typedKey
+        }
       ])
-      stick.current = true
-      // lendo lá atrás: a sua mensagem e a resposta aparecem na última página
-      if (!attached) resetWindow()
+      // a mensagem sobe até o topo com espaço para a resposta (lendo lá atrás: a janela volta para a
+      // última página)
+      onSent()
       try {
         const r = await driver.send(
           id,
@@ -372,7 +376,6 @@ export default function ChatScreen() {
           }
         )
         if (r.queued && !input.force) toast('Na fila — vai no próximo passo do agente.', 'info')
-        if (local) stick.current = true
         return true
       } catch (e) {
         toast(describeError(e), 'danger')
@@ -381,7 +384,7 @@ export default function ChatScreen() {
         setSending((x) => x.filter((s) => s.key !== key))
       }
     },
-    [id, sid, busy, toast, driver, local, attached, resetWindow]
+    [id, sid, busy, toast, driver, onSent, typedKey]
   )
 
   /** Telefone do cabeçalho: pré-checagem (o que falta, em pt-BR) e liga a chamada. */
@@ -488,6 +491,11 @@ export default function ChatScreen() {
   const title = loaded ? chatTitle(loaded.chat.title) : ''
   const selfDiverged = mode === 'diverged' && divergedOf(state)?.device_id === host.deviceId
   const chatCfg = loaded?.chat.config as Record<string, unknown> | undefined
+  // a lista do provedor do chat em segundo plano: os nomes dos modelos nas faixas (1.21.0)
+  const cfgProvider = typeof chatCfg?.providerId === 'string' ? chatCfg.providerId : null
+  useEffect(() => {
+    if (cfgProvider) warmModelNames(hostStack.providers().find((p) => p.id === cfgProvider))
+  }, [cfgProvider])
   const memCfg = normalizeMemoryConfig(chatCfg?.memory)
   const canExtract =
     memCfg.enabled &&
@@ -534,17 +542,26 @@ export default function ChatScreen() {
         </Text>
         {local ? (
           <View style={st.badgeRow} testID="host-badge-local">
+            <StatusDot
+              activity={activity}
+              size={7}
+              testID={`chat-activity-${activity ?? 'idle'}`}
+            />
             {state?.pinned ? (
               <Ionicons name="lock-closed" size={12} color={colors.subtle} testID="host-pinned" />
             ) : null}
-            <Ionicons name="phone-portrait-outline" size={13} color={colors.accentStrong} />
+            <Ionicons name="phone-portrait-outline" size={13} color={colors.subtle} />
             <Text style={st.localBadge} numberOfLines={1}>
-              {localOnlyChat ? 'Só neste aparelho' : 'Executando neste celular'}
-              {busy ? ' · rodando' : ''}
+              {localOnlyChat ? 'Só neste aparelho' : 'Este celular'}
             </Text>
           </View>
         ) : state?.host ? (
           <View style={st.badgeRow}>
+            <StatusDot
+              activity={activity}
+              size={7}
+              testID={`chat-activity-${activity ?? 'idle'}`}
+            />
             {state.pinned ? (
               <Ionicons name="lock-closed" size={12} color={colors.subtle} testID="host-pinned" />
             ) : null}
@@ -693,13 +710,12 @@ export default function ChatScreen() {
               <FlashList
                 key={view.session.id}
                 ref={list}
-                data={rows}
+                data={mw.data}
                 keyExtractor={(r) => r.key}
                 getItemType={(r) => r.type}
                 extraData={listExtra}
-                initialScrollIndex={rows.length ? rows.length - 1 : undefined}
+                initialScrollIndex={mw.data.length ? mw.data.length - 1 : undefined}
                 {...mw.listProps}
-                contentContainerStyle={{ paddingTop: 12, paddingBottom: 16 }}
                 ListEmptyComponent={
                   <View style={st.center}>
                     <Text style={st.goneText}>Nenhuma mensagem nesta sessão.</Text>
@@ -1313,7 +1329,7 @@ const useStyles = makeStyles((c) => ({
   title: { color: c.fg, fontSize: 17, lineHeight: 22, fontWeight: '600' },
   titleWithSub: { fontSize: 16, lineHeight: 21 },
   sub: { color: c.subtle, fontSize: 13, lineHeight: 17 },
-  localBadge: { color: c.accentStrong, fontSize: 13, lineHeight: 17, flexShrink: 1 },
+  localBadge: { color: c.subtle, fontSize: 13, lineHeight: 17, flexShrink: 1 },
   // sessões (principal + subagentes): pílulas sem borda no topo da folha
   tabs: { flexGrow: 0 },
   tabsIn: {

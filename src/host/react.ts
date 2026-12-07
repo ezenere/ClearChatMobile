@@ -7,6 +7,7 @@ import type { ApiMessage, AttachmentInfo, QuestionAnswer } from '@shared/types'
 import type { VoiceMessageMeta } from '@shared/voiceCallMarks'
 import type { OpenFileMeta } from '@shared/openFile'
 import type { ChatState } from '@/data/types'
+import { runnerActivity, runnerActivityKey, type RunnerActivity } from '@/chat/activity'
 import { runConfigOf } from '@/data/inherit'
 import { engine, store } from '@/data/native'
 import type { MirrorView } from '@/remote/mirror'
@@ -166,6 +167,60 @@ export const chatActions = {
     if (host.localOnlyChat(chatId)) await hostStack.deleteChatLocal(chatId)
     else await engine.deleteChat(chatId)
   }
+}
+
+// ---------------- estado dos chats executados aqui (bolinha da lista) ----------------
+
+let activity: RunnerActivity = { busy: new Set(), waiting: new Set() }
+let activityKey = runnerActivityKey(activity)
+const activityListeners = new Set<() => void>()
+let offActivity: (() => void) | null = null
+let activityTimer: ReturnType<typeof setTimeout> | null = null
+let activityPoll: ReturnType<typeof setInterval> | null = null
+
+function readActivity(): void {
+  const a = runnerActivity(hostStack.runner)
+  const k = runnerActivityKey(a)
+  // o fim de uma execução nem sempre emite evento depois de sair do mapa de execuções: enquanto
+  // algum chat roda, relê de tempos em tempos
+  if (a.busy.size && !activityPoll) activityPoll = setInterval(readActivity, 1500)
+  else if (!a.busy.size && activityPoll) {
+    clearInterval(activityPoll)
+    activityPoll = null
+  }
+  if (k === activityKey) return
+  activity = a
+  activityKey = k
+  for (const fn of activityListeners) fn()
+}
+
+function subscribeActivity(fn: () => void): () => void {
+  activityListeners.add(fn)
+  if (!offActivity) {
+    readActivity()
+    // eventos do runner (o draft chega a cada ~50 ms): relê no máximo a cada 80 ms
+    offActivity = hostStack.runner.bus.on(() => {
+      if (activityTimer) return
+      activityTimer = setTimeout(() => {
+        activityTimer = null
+        readActivity()
+      }, 80)
+    })
+  }
+  return () => {
+    activityListeners.delete(fn)
+    if (activityListeners.size || !offActivity) return
+    offActivity()
+    offActivity = null
+    if (activityTimer) clearTimeout(activityTimer)
+    if (activityPoll) clearInterval(activityPoll)
+    activityTimer = activityPoll = null
+  }
+}
+
+/** Chats que o runner deste aparelho está executando / com pedido aberto ao usuário. */
+export function useRunnerActivity(): RunnerActivity {
+  return useSyncExternalStore(subscribeActivity, () => activity)
 }
 
 export { host, hostStack, onHostNotice }

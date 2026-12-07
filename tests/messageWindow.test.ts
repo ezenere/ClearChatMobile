@@ -6,7 +6,8 @@ import {
   resolveWindow,
   trimToEnd,
   WINDOW_MAX,
-  WINDOW_PAGE
+  WINDOW_PAGE,
+  type MsgWindow
 } from '@vendor/renderer/messageWindow'
 import { growDown, growUp, shrinkBottom, shrinkTop } from '@/chat/windowSteps'
 
@@ -48,7 +49,7 @@ describe('janela de mensagens', () => {
   })
 
   it('descendo: monta abaixo, desmonta em cima e prende ao chegar no fim', () => {
-    let w = { start: 100, end: 100 + WINDOW_MAX, hidden: 0 }
+    let w: MsgWindow = { start: 100, end: 100 + WINDOW_MAX, hidden: 0 }
     w = growDown(w, T, 0)
     expect(resolveWindow(w, T, 0)).toEqual({
       start: 100,

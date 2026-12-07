@@ -23,7 +23,9 @@ export function bindHost(account: AccountService, host: HostService, runner: Run
       host.start()
     } else if (!unlocked && running) {
       running = false
-      for (const chatId of runner.busyChats()) void runner.stopChat(chatId, true, 'interrupted')
+      // conta trancada/saiu: parada quieta (sem o marcador da interrupção, §4.3.8)
+      for (const chatId of runner.busyChats())
+        void runner.stopChat(chatId, true, 'interrupted', true)
       host.stop()
     }
   }

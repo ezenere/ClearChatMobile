@@ -4,6 +4,7 @@
 // ir para o segundo plano (fase 4a): o caso real é o aviso de "turno interrompido" (`onBackground`);
 // os demais cobrem eventos que chegam com o app fora da tela antes da parada (e um futuro host em
 // segundo plano).
+import { isEmptyInterrupted } from '@shared/interrupted'
 import type { AgentEvent, SessionStatus } from '@shared/types'
 import { approvalText, plainExcerpt, questionText, retryText } from '@shared/push'
 import {
@@ -123,7 +124,8 @@ export class LocalHostNotifier {
       }
       case 'message-added': {
         const m = e.message.message
-        if (m.role === 'assistant') {
+        // o marcador da interrupção (§4.3.8) não é resposta: o texto dele é o aviso ao modelo
+        if (m.role === 'assistant' && !isEmptyInterrupted(e.message)) {
           const t = plainExcerpt(textOf(m.content))
           if (t) this.lastReply.set(e.message.sessionId, t)
         }

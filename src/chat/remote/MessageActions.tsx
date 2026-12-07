@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { isBranchEditable } from '@shared/branches'
 import { contentText } from '@shared/attachments'
+import { isEmptyInterrupted } from '@shared/interrupted'
 import type { ApiMessage, ContentPart, StoredMessage } from '@shared/types'
 import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
@@ -89,10 +90,14 @@ export function MessageActionsSheet({
     onDeleteRequestDone?.()
   }, [deleteRequest, canAct, toast, onDeleteRequestDone])
   const [busy, setBusy] = useState(false)
-  const text = msg ? editableText(msg.message) || contentText(msg.message.content as never) : ''
+  // marcador da interrupção (§4.3.8): nada a copiar nem a editar (o texto dele é o aviso ao modelo)
+  const marker = !!msg && isEmptyInterrupted(msg)
+  const text =
+    msg && !marker ? editableText(msg.message) || contentText(msg.message.content as never) : ''
   const branch = !!msg && isBranchEditable(msg, depth)
   const role = msg?.message.role
-  const editable = !!msg && (role === 'assistant' || role === 'user') && msg.meta.kind !== 'error'
+  const editable =
+    !!msg && (role === 'assistant' || role === 'user') && msg.meta.kind !== 'error' && !marker
   const run = async (fn: () => Promise<boolean>) => {
     setBusy(true)
     const ok = await fn()

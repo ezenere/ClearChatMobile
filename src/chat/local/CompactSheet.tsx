@@ -1,6 +1,7 @@
 // Compactar um chat executado neste celular (= medidor de contexto + compactar do desktop): uso do
 // contexto da sessão principal contra a janela do modelo, "Compactar agora" e a compactação
-// automática perto do limite (`config.autoCompact`, limiar `compactThreshold`).
+// automática perto do limite (`config.autoCompact`, limiar `autoCompactThreshold` — protocolo
+// 1.21.0, §4.3.6: o próprio da automática, senão o da sugestão `compactThreshold`).
 import { useEffect, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { describeError } from '@/account/errors'
@@ -37,6 +38,7 @@ export function CompactSheet({
     used: number | null
     window: number | null
     threshold: number
+    autoThreshold: number
     auto: boolean
   } | null>(null)
 
@@ -94,10 +96,10 @@ export function CompactSheet({
               <View style={st.sep} />
               <ChatInheritProvider value={inherit}>
                 <View style={st.row}>
-                  <InheritInline units={['autoCompact']}>
+                  <InheritInline units={['autoCompact', 'autoCompactThreshold']}>
                     <ToggleRow
                       title="Compactar automaticamente"
-                      subtitle={`Ao passar de ${Math.round(info.threshold * 100)}% da janela de contexto, no próximo passo do agente.`}
+                      subtitle={`Ao passar de ${Math.round(info.autoThreshold * 100)}% da janela de contexto, no próximo passo do agente.`}
                       value={auto ?? info.auto}
                       onChange={(v) => {
                         setInfo({ ...info, auto: v })

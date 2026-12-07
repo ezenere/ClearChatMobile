@@ -183,8 +183,24 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
   (folga de ~8 telas), sem pular. Subindo, passando de 120 linhas saem as de baixo; descendo de volta,
   entram as de baixo até o fim e, lá, preso ao fim, saem as de cima. Uma ponta por troca; montar acima
   só com o dedo na tela ou com a lista parada (no arremesso a correção de posição do FlashList se
-  perde no Android). **Preso ao fim** só por gesto seu: arrastar para cima solta, voltar ao fim
-  descendo prende; o auto-scroll do FlashList fica desligado. O trilho é calculado só sobre a janela.
+  perde no Android). O trilho é calculado só sobre a janela.
+- **Rolagem** (= desktop, pedido do usuário 2026-12-07; regras puras em `src/chat/follow.ts`, medida
+  e rolagem em `useMessageWindow`, espaço em `src/chat/FollowSpacer.tsx`):
+  - **Enviar**: a sua mensagem sobe até o **topo** da tela (rolagem animada nativa, ~250 ms) e um
+    **espaço reservado** no fim (rodapé da lista) garante o lugar da resposta; ele é preso à
+    MENSAGEM e encolhe conforme a resposta o ocupa (não conforme você rola). Mensagem alta (> meia
+    tela): o fim dela fica no meio. Lendo lá atrás, a janela volta para a última página e a tela vai
+    direto (sem animar). Depois de um envio a conversa fica alinhada no topo (não mais embaixo).
+  - **Preso ao fim**, o conteúdo crescendo leva a tela pela regra do **último bloco** da resposta:
+    tool, cartão, erro → segue o fim; **texto** (escrevendo ou pronto) → segue só até o começo dele
+    chegar ao topo (margem 20) e para. Texto como 1ª coisa da resposta ao que você acabou de mandar:
+    a referência é a sua mensagem (a tela não se mexe). Texto depois de uma tool é bloco novo. Nunca
+    rola para cima sozinha.
+  - **Só gesto seu solta ou prende**: arrastar solta na hora e acaba com a âncora do envio; voltar ao
+    fim descendo (arrasto, ou o arremesso dele terminando no fim) prende. "No fim" = o fim do
+    CONTEÚDO, sem o espaço reservado. "Ir para o fim" leva ao fim do conteúdo (e solta o espaço). Ao
+    abrir, a tela fica no fim até a conversa crescer ou você mexer. O auto-scroll do FlashList fica
+    desligado.
 - **Balão do usuário**: à direita, raio 22, `bubble` + `onBubble`, padding 10×14, largura máx. 85%.
   Dentro do balão, links, código e metadados usam a cor do texto do balão.
 - **Assistente**: **sem balão**, texto direto na folha, na largura toda.
@@ -230,6 +246,13 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
   longo continua abrindo o menu de ações.
 - **Separador de dia** e **marcadores de sistema** (chamada, compactação): centralizados, 13
   `subtle`, pílula `hover` opcional, sem linhas laterais.
+- **Troca de modelo/provedor** (protocolo 1.21.0, = desktop): antes da 1ª resposta com outro modelo
+  ou provedor, "⇄ Agora: **<modelo>** · <provedor>" no desenho do separador de dia (centralizado, 13
+  `subtle`, o nome 500 `muted`, ícone 13), DENTRO da linha da resposta (nenhuma linha nova na lista);
+  ele fecha o trecho do trilho — a linha não passa por cima dele.
+- **Interrompida pelo usuário**: chip `hover` (ícone ✕ 12 + texto 12 `subtle`) depois do texto da
+  resposta cortada; no marcador da parada antes do texto (§4.3.8) só o chip e o raciocínio — nunca o
+  texto gravado — e sem Copiar/Editar nas ações.
 - **Código**: nunca moldura dentro de moldura. Na folha: bloco `surface` raio 12 sem borda, cabeçalho
   (linguagem 12 `subtle` · Copiar) e corpo mono 13/20 que rola na horizontal. Dentro do balão: faixa de
   ponta a ponta um tom mais fundo, sem raio próprio. Inline: fundo `hover`, raio 4, sem borda.
@@ -254,7 +277,9 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
 - Grupos (§5): linha de página com tile de ícone neutro, título 16/400, resumo 14 `subtle` (alterado:
   `accentStrong`), chevron 18 `faint`.
 - Opções simples (switch, select, número) = linha de grupo com o controle à direita. Rótulo acima do
-  campo só para texto longo (prompt, JSON, chave).
+  campo só para texto longo (prompt, JSON, chave). Número que só vale com uma chave ("Compactar
+  automaticamente em [ ] %"): campo e chave na mesma linha, o campo esmaecido (.42) e travado com a
+  chave desligada; vazio mostra o padrão como dica.
 - Listas de entidades (provedores, personas, coleções): um grupo com uma linha por item. **Adicionar**
   = `Button sm secondary` com `+`; nada de botão tracejado.
 - Ajuda (?) = ícone 18 `faint` ao lado do título, abre folha.
@@ -267,6 +292,13 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
   `subtle` (2 linhas), hora 12 `faint` à direita, selos em `Chip`; pressionado `hover` raio 12; sem
   divisores. Estado vazio: tile 56 raio 16 `hover` com ícone 26 `subtle`, título 17/600, texto 15
   `muted`, botão primário.
+- **Estado do chat** (`ui/StatusDot`, pedido do usuário 2026-12-07): uma bolinha antes da hora, sem
+  texto — em execução = `success` com um halo pulsando (1,4 s; parado com "reduzir movimento"),
+  pedindo algo (aprovação, pergunta, falha de conexão) = `warning` fixa, parado = nada. A mesma
+  bolinha fica no subtítulo do chat aberto, antes do dispositivo: é o estado do CHAT, não o da
+  conexão. Onde roda = só o ícone + o nome do dispositivo ("Este celular" quando é este); host
+  reconectando/offline = nome esmaecido, sem texto. Chats ao vivo: grupo com ícone + nome do host
+  ("Reconectando <host>" na queda) e o modelo pelo nome (+ provedor) na linha.
 
 ## 9. Ícone e abertura
 

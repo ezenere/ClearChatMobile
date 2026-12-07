@@ -37,6 +37,7 @@ import type {
   SmartApproveRecord
 } from '@shared/types'
 import { formatCost, formatDuration } from '@/chat/format'
+import { useModelLabel } from '@/chat/useModelLabel'
 import { toolSummary } from '@/chat/toolSummary'
 import { toolLabel } from '@/agent/toolLabels'
 import { location, locationPrefs } from '@/location/native'
@@ -131,7 +132,8 @@ export function SmartVerdict({ rec }: { rec: SmartApproveRecord }) {
               c: colors.warning
             }
   const reason = (rec.fallback ? rec.error : rec.reason) ?? ''
-  const meta = [rec.model, formatCost(rec.usage?.cost), formatDuration(rec.durationMs)]
+  const model = useModelLabel(rec.model)
+  const meta = [model, formatCost(rec.usage?.cost), formatDuration(rec.durationMs)]
     .filter(Boolean)
     .join(' · ')
   return (
@@ -1150,6 +1152,7 @@ export function RetryPanel({
   const p = useStyles()
   const { colors } = useTheme()
   const [busy, setBusy] = useState<'retry' | 'cancel' | null>(null)
+  const model = useModelLabel(request.model)
   const go = async (a: 'retry' | 'cancel') => {
     setBusy(a)
     if (!(await onDecide(a))) setBusy(null)
@@ -1170,8 +1173,7 @@ export function RetryPanel({
           </Text>
           <Text style={p.hint}>
             {request.providerName ? `${request.providerName} · ` : ''}
-            {request.model} · a resposta parcial foi descartada; tentar de novo repete a chamada do
-            zero.
+            {model} · a resposta parcial foi descartada; tentar de novo repete a chamada do zero.
           </Text>
         </View>
       </View>

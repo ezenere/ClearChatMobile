@@ -18,6 +18,7 @@ import { font, makeStyles, radius, useTheme, type Colors } from '@/ui/theme'
 import { FileChip, ImageThumb } from './Attachments'
 import { parseArgs, prettyJson, toolIcon, toolSummary } from './toolSummary'
 import { Collapsible, MonoBlock, RailDot } from './ui'
+import { useModelLabel } from './useModelLabel'
 
 type Status = 'ok' | 'error' | 'denied' | 'cancelled' | 'pending'
 
@@ -211,6 +212,8 @@ export const ToolCard = memo(function ToolCard({
   const [open, setOpen] = useState(false)
   const [overriding, setOverriding] = useState(false)
   const [details, setDetails] = useState(false)
+  // o modelo do subagente pelo nome (1.21.0)
+  const subModel = useModelLabel(subSession?.model, null, subSession?.providerId)
   const args = parseArgs(call.arguments)
   // nomes antigos (`search_tool` → `tool_search`, 1.12.0) com o rótulo/ícone do atual (= desktop)
   const name = TOOL_ALIASES[call.name] === 'tool_search' ? 'tool_search' : call.name
@@ -378,9 +381,9 @@ export const ToolCard = memo(function ToolCard({
               <Text style={st.bgText}>em segundo plano</Text>
             </View>
           ) : null}
-          {subSession?.model ? (
+          {subModel ? (
             <Text style={st.model} numberOfLines={1}>
-              {subSession.model}
+              {subModel}
             </Text>
           ) : (
             <View style={{ flex: 1 }} />

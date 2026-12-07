@@ -28,6 +28,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import type { SiblingInfo } from '@shared/branches'
 import { contentText, messageAttachments, toolContentText } from '@shared/attachments'
 import { splitInterChatText } from '@shared/interChat'
+import { INTERRUPT_NOTICE, isEmptyInterrupted } from '@shared/interrupted'
 import { isSiblingKind, splitSiblingText } from '@shared/siblings'
 import type { NativeTurn, Session, StoredMessage, StreamDraft } from '@shared/types'
 import { nativeSearchChip, nativeSearches, toolSearchMetaLabel } from '@shared/toolSearch'
@@ -40,6 +41,7 @@ import { callMarkLabel, readVoiceCallMark } from '@vendor/site/data/voice'
 import { alpha, font, makeStyles, radius, useTheme } from '@/ui/theme'
 import { MessageAttachments } from './Attachments'
 import { formatCost, formatDuration, formatTokens } from './format'
+import { useModelLabel } from './useModelLabel'
 import { Markdown } from './Markdown'
 import { EndCallLine, ToolCard, type ToolLive } from './ToolCard'
 import type { ToolRun } from '@/remote/mirror'
@@ -520,7 +522,9 @@ function UsageFooter({ msg }: { msg: StoredMessage }) {
   const st = useStyles()
   const u = msg.meta.usage
   const parts: string[] = []
-  if (msg.meta.model) parts.push(msg.meta.model)
+  // o nome do modelo (1.21.0), não a chave
+  const model = useModelLabel(msg.meta.model, msg.meta.modelName)
+  if (model) parts.push(model)
   if (u) {
     let t = `${formatTokens(u.promptTokens)} in · ${formatTokens(u.completionTokens)} out`
     if (u.cachedTokens) t += ` · ${formatTokens(u.cachedTokens)} cache`
@@ -684,7 +688,9 @@ function renderItems(items: Item[], rail: CallRail) {
 function CallFoot({ msg, gap, dashed }: { msg: StoredMessage; gap: boolean; dashed: boolean }) {
   const st = useStyles()
   const shown = useMetaShown(msg.id)
-  const content = msg.message.role === 'assistant' ? (msg.message.content ?? '') : ''
+  // marcador da interrupção (§4.3.8): nada a copiar (o texto dele é o aviso que vai ao modelo)
+  const content =
+    msg.message.role === 'assistant' && !isEmptyInterrupted(msg) ? (msg.message.content ?? '') : ''
   return (
     <View style={[st.ri, gap ? st.gap : st.foot]} testID={gap ? 'call-gap' : 'call-foot'}>
       {dashed ? (
@@ -711,7 +717,8 @@ function AssistantMessage({ msg, rail }: { msg: StoredMessage; rail?: CallRail }
   const c = useRow()
   if (msg.message.role !== 'assistant') return null
   const m = msg.message
-  const content = m.content ?? ''
+  // marcador da parada antes do texto (§4.3.8): só a marca e o raciocínio, nunca o `content`
+  const content = isEmptyInterrupted(msg) ? '' : (m.content ?? '')
   const reasoning = savedReasoningUi(msg)
   const items: Item[] = []
   if (reasoning)
@@ -757,7 +764,12 @@ function AssistantMessage({ msg, rail }: { msg: StoredMessage; rail?: CallRail }
               />
             </View>
           ) : msg.meta.interrupted ? (
-            <View style={st.interrupted}>
+            <View
+              style={st.interrupted}
+              testID="interrupted-mark"
+              // o aviso que o modelo recebe (@shared/interrupted) — nada escondido (leitor de tela)
+              accessibilityLabel={`Interrompida pelo usuário. O modelo recebe "${INTERRUPT_NOTICE}" no começo da mensagem seguinte.`}
+            >
               <Ionicons name="close" size={12} color={colors.subtle} />
               <Text style={st.interruptedText}>Interrompida pelo usuário</Text>
             </View>
@@ -830,6 +842,7 @@ function CompactionCard({ msg, stale }: { msg: StoredMessage; stale: boolean }) 
   const summary = summaryOf(text)
   const meta = msg.meta
   const cost = formatCost(meta.compactUsage?.cost)
+  const model = useModelLabel(meta.model, meta.modelName)
   return (
     <View style={st.step} testID="compaction-card">
       <StepHead
@@ -851,7 +864,7 @@ function CompactionCard({ msg, stale }: { msg: StoredMessage; stale: boolean }) 
               {[
                 meta.usageBefore != null &&
                   `${formatTokens(meta.usageBefore)} → ~${formatTokens(meta.contextEstimate)} tokens`,
-                meta.model,
+                model,
                 cost,
                 formatDuration(meta.durationMs)
               ]
@@ -1023,6 +1036,7 @@ function ExtractionCard({ msg }: { msg: StoredMessage }) {
         .filter(Boolean)
         .join(' ')
     : ''
+  const model = useModelLabel(r?.model, msg.meta.model === r?.model ? msg.meta.modelName : null)
   return (
     <View style={st.step} testID="extraction-card">
       <StepHead
@@ -1054,7 +1068,7 @@ function ExtractionCard({ msg }: { msg: StoredMessage }) {
           )}
           {r.model ? (
             <Text style={st.metaText}>
-              {[r.model, formatCost(r.usage?.cost)].filter(Boolean).join(' · ')}
+              {[model, formatCost(r.usage?.cost)].filter(Boolean).join(' · ')}
             </Text>
           ) : null}
         </StepBody>
@@ -1298,6 +1312,31 @@ function MessageBody({ msg, old, rail }: { msg: StoredMessage; old: boolean; rai
   return <SystemMessage msg={msg} />
 }
 
+/**
+ * Troca de modelo/provedor (protocolo 1.21.0, §4.3.8 — `modelSwitchIds`): antes da 1ª resposta do par
+ * novo, "⇄ Agora: <modelo> · <provedor>" como o separador de dia (DESIGN §6), dentro da linha da
+ * resposta (nenhuma linha nova: a janela de mensagens e as âncoras da rolagem não mudam).
+ */
+function ModelSwitch({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const name = useModelLabel(msg.meta.model, msg.meta.modelName)
+  const provider = msg.meta.providerName
+  return (
+    <View
+      style={st.modelSwitch}
+      testID="model-switch"
+      accessibilityLabel={`Agora: ${name}${provider ? `, ${provider}` : ''} (${msg.meta.model ?? ''})`}
+    >
+      <Ionicons name="swap-horizontal" size={13} color={colors.subtle} />
+      <Text style={st.modelSwitchText} numberOfLines={1} testID="model-switch-label">
+        Agora: <Text style={st.modelSwitchName}>{name}</Text>
+        {provider ? ` · ${provider}` : ''}
+      </Text>
+    </View>
+  )
+}
+
 /** Uma linha da lista (memo: só re-renderiza quando a mensagem/estado dela muda). */
 export const MessageRow = memo(function MessageRow({
   row,
@@ -1343,6 +1382,7 @@ export const MessageRow = memo(function MessageRow({
   const content = (
     <>
       {row.dayStart ? <DayPill label={dayLabel(msg.createdAt, c.now)} /> : null}
+      {row.modelSwitch ? <ModelSwitch msg={msg} /> : null}
       {info ? (
         <View style={{ flexDirection: 'row', paddingTop: 4 }}>
           <BranchSwitcher info={info} onSelect={c.onSelectBranch} local={c.localOverride} />
@@ -1510,6 +1550,19 @@ const useStyles = makeStyles((c) => ({
     backgroundColor: c.hover
   },
   interruptedText: { color: c.subtle, fontSize: 12 },
+  // separador da troca de modelo: o mesmo desenho do separador de dia (centralizado, 13 `subtle`)
+  modelSwitch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 24,
+    marginTop: 8,
+    marginBottom: 8,
+    paddingHorizontal: 16
+  },
+  modelSwitchText: { flexShrink: 1, color: c.subtle, fontSize: 13 },
+  modelSwitchName: { color: c.muted, fontWeight: '500' },
   error: {
     flexDirection: 'row',
     gap: 10,

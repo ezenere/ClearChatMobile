@@ -378,9 +378,32 @@ Tudo o que o desktop faz num chat sem ferramentas locais roda agora no celular, 
   `searchableText` vendorado) mantido junto com as mensagens do cache (migração 4 reindexa o que já
   havia).
 - **Compactação** (`agent/compaction.ts` vendorado): pedida (menu → "Compactar conversa…", com o medidor
-  de contexto e a compactação automática), automática no limite (`autoCompact` + `compactThreshold`;
-  subsessões sempre), "Compactar e tentar de novo" e contexto estourado → compacta e repete; fronteira
-  com `insertAt` antes das mensagens pendentes (mesmo lote).
+  de contexto e a compactação automática), automática no limite (`autoCompact` + o limite próprio
+  `autoCompactThreshold` — protocolo 1.21.0, §4.3.6, `@shared/context`; vazio = o `compactThreshold`
+  da sugestão —; subsessões sempre), "Compactar e tentar de novo" e contexto estourado → compacta e
+  repete; fronteira com `insertAt` antes das mensagens pendentes (mesmo lote). Nas configurações (chat,
+  persona, "Novos chats"): "Compactar automaticamente em [ ] %" com a chave na mesma linha (campo
+  esmaecido com a chave desligada; vazio mostra o valor da sugestão e grava null; 10–100%).
+- **Aviso de interrupção** (protocolo 1.21.0, §4.3.8; `@shared/interrupted` vendorado, = desktop):
+  parar antes de qualquer texto (pensando, entre uma chamada e outra, compactando) grava o
+  **marcador** (`kind: 'interrupt-notice'`, `content` = o aviso, com o raciocínio que houve); parar no
+  meio do texto segue gravando o parcial `interrupted`. Na cópia que vai ao modelo (`sentMessages` de
+  `agent/request.ts`) o marcador sai e "[Interrompido manualmente pelo usuário]" entra no começo da
+  mensagem seguinte do usuário (também depois da fronteira de compactação); a prévia da request avisa
+  quando a próxima mensagem vai levar o aviso. Paradas **quietas** (sem marcador, `RunState.quiet`):
+  nova versão (editar/regenerar), ajuste da chamada de voz, chat/subagente apagado ou abandonado, conta
+  trancada, loop só de compactação, regenerate ainda sem nada gravado, card de rede cancelado e o
+  **app indo para o segundo plano** (decisão: quem parou foi o sistema suspendendo o app, não você
+  cortando a resposta — o parcial com texto continua `interrupted`, que é o que já existia). Parar,
+  ⚡ enviar agora, parar subagente, o comando `stop` e o host passando o chat (§8.8) gravam. A tela
+  mostra no marcador só "Interrompida pelo usuário" e o raciocínio (sem Copiar/Editar); a prévia da
+  lista, a busca, a notificação da resposta e a extração/coleta de contexto (vendoradas) o ignoram.
+- **Nome do modelo e do provedor** (1.21.0, §4.3.8): as respostas gravadas aqui levam
+  `meta.modelName` (lista em cache) e `meta.providerName` (o provedor que atendeu — o da chamada de
+  voz, se ela trocou; o runner informa e `ChatRepo.withModelName` preserva ao regravar com o mesmo
+  `model`). Na conversa, antes da 1ª resposta com outro modelo/provedor (`modelSwitchIds`), o
+  separador "⇄ Agora: <modelo> · <provedor>" — dentro da linha da resposta (`Row.modelSwitch`), sem
+  mexer na janela de mensagens nem nas âncoras da rolagem; ele fecha o trecho do trilho.
 - **Título automático** (`agent/autoTitle.ts` vendorado, chamada lateral com `buildSideRequest`): pelo
   setting sincronizado `autoTitle`, na 1ª mensagem digitada, compare-and-set contra o título provisório;
   "Gerar título" no menu.
@@ -898,9 +921,9 @@ cache (chats deste celular) e as telas `src/app/(app)/live/[id].tsx` e `src/chat
   antes do ack são descartados, os de depois entram por cima numa fila (decifrar é assíncrono). Anúncio
   decifrado com a AAD `live-announce` montada com os campos DE FORA; falha ou `chatId` diferente →
   some. Anti-replay por `arev` no mesmo epoch; epoch novo → o espelho recomeça. Socket caiu → tudo
-  "reconectando…"; lista nova com `settling_s` mantém os ausentes até o prazo. Seção "Ao vivo em
-  <host>" no topo da lista (agrupada por host, `updatedAt`, status rodando / aguardando você (n) /
-  ocioso / reconectando…); some com a busca (§23.9: a busca não acha chats ao vivo).
+  "reconectando…"; lista nova com `settling_s` mantém os ausentes até o prazo. Seção dos chats ao
+  vivo no topo da lista (agrupada por host — ícone + nome, "Reconectando <host>" na queda —,
+  `updatedAt`, o estado do chat como a bolinha da lista e o modelo pelo nome); some com a busca (§23.9: a busca não acha chats ao vivo).
 - Histórico (`src/live/history.ts`): inscrição no stream confirmada → `history.list` do chat, das
   sessões e da principal (todas as páginas, "Carregando de <host>… N mensagens"), `large` por
   pedaços (`history.item { piece }`), `omitted` por `history.item { items }`; `rec` guardados durante

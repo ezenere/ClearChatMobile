@@ -14,7 +14,7 @@ export function useLiveVersion(): number {
   return useSyncExternalStore(live.subscribe, live.getVersion)
 }
 
-/** Grupos "Ao vivo em <host>" (vazio sem suporte/sem chats). */
+/** Grupos dos chats ao vivo por host (vazio sem suporte/sem chats). */
 export function useLiveGroups(): LiveGroup[] {
   const v = useLiveVersion()
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `v` é o gatilho de releitura

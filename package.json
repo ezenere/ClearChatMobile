@@ -1,6 +1,6 @@
 {
   "name": "clearchat-mobile",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "ClearChat Mobile — cliente Android/iOS do protocolo de sync do ClearChat",
   "main": "index.ts",
   "private": true,

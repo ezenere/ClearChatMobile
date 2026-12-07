@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { describeError } from '@/account/errors'
 import { account } from '@/account/native'
 import { useSession } from '@/account/react'
-import { chatActions, hostStack } from '@/host/react'
+import { chatActions, host, hostStack, useRunnerActivity } from '@/host/react'
 import { readAt, useSettingsVersion } from '@/settings/react'
 import { Button, IconButton } from '@/ui/Button'
 import { chatTitle } from '@/data/decode'
@@ -25,6 +25,7 @@ import {
   RenameDialog,
   SyncIndicator
 } from '@/chat/ChatBits'
+import { activityLabel, listActivity, type ChatActivity } from '@/chat/activity'
 import { relativeTime } from '@/chat/format'
 import { LiveSection } from '@/chat/LiveSection'
 import { useLiveGroups } from '@/live/react'
@@ -33,6 +34,7 @@ import { Banner } from '@/ui/Card'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { Chip } from '@/ui/Help'
 import { SearchField } from '@/ui/SearchField'
+import { StatusDot } from '@/ui/StatusDot'
 import { useToast } from '@/ui/Toast'
 import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
 
@@ -58,6 +60,7 @@ function Snippet({ text }: { text: string }) {
 const ChatRow = memo(function ChatRow({
   item,
   state,
+  activity,
   icon,
   now,
   localOnly,
@@ -66,6 +69,8 @@ const ChatRow = memo(function ChatRow({
 }: {
   item: ChatListItem
   state: ChatState | undefined
+  /** Bolinha: em execução (verde pulsando) / pedindo algo (amarela) / parado (nada). */
+  activity: ChatActivity
   icon: string | null
   now: number
   /** "Só neste aparelho" (§23.10): nunca vai ao servidor. */
@@ -75,6 +80,7 @@ const ChatRow = memo(function ChatRow({
 }) {
   const st = useStyles()
   const { colors } = useTheme()
+  const act = activityLabel(activity)
   return (
     <Pressable
       testID={`chat-row-${item.id}`}
@@ -83,7 +89,7 @@ const ChatRow = memo(function ChatRow({
       delayLongPress={350}
       style={({ pressed }) => [st.row, pressed && { backgroundColor: colors.hover }]}
       accessibilityRole="button"
-      accessibilityLabel={chatTitle(item.title)}
+      accessibilityLabel={act ? `${chatTitle(item.title)}, ${act}` : chatTitle(item.title)}
     >
       <ChatAvatar icon={icon} />
       <View style={st.rowBody}>
@@ -91,6 +97,7 @@ const ChatRow = memo(function ChatRow({
           <Text style={st.title} numberOfLines={1}>
             {chatTitle(item.title)}
           </Text>
+          <StatusDot activity={activity} testID={`chat-activity-${activity ?? 'idle'}`} />
           <Text style={st.time}>{relativeTime(item.updatedAt, now)}</Text>
         </View>
         {item.snippet ? (
@@ -134,6 +141,18 @@ export default function Chats() {
   const hasProvider = readAt(settingsVersion, () => hostStack.providers().length > 0)
   const [query, setQuery] = useState('')
   const { items, states, presets, localOnly } = useChatList(query)
+  const runner = useRunnerActivity()
+  const me = account.getState().device?.id ?? host.deviceId
+  // estado de cada chat para a bolinha (o executado em outro dispositivo pelo status das sessões)
+  const activities = useMemo(() => {
+    const out = new Map<string, Exclude<ChatActivity, null>>()
+    const statuses = (cid: string) => store.sessionsOf(cid).map((s) => s.status)
+    for (const it of items) {
+      const a = listActivity(it.id, states.get(it.id), me, runner, statuses)
+      if (a) out.set(it.id, a)
+    }
+    return out
+  }, [items, states, me, runner])
   const liveGroups = useLiveGroups()
   // a busca roda só nos registros deste aparelho (§23.9): a seção ao vivo some com ela
   const shownLive = !query && !local ? liveGroups : []
@@ -187,7 +206,10 @@ export default function Chats() {
   const needsProvider = local && !hasProvider
   const empty = !items.length && !loadingFirst && !shownLive.length
   // as células redesenham na troca de tema (DESIGN.md §2.1)
-  const listExtra = useMemo(() => ({ states, v: theme.version }), [states, theme.version])
+  const listExtra = useMemo(
+    () => ({ states, activities, v: theme.version }),
+    [states, activities, theme.version]
+  )
 
   return (
     <View style={[st.root, { paddingTop: insets.top }]} testID="screen-chats">
@@ -369,6 +391,7 @@ export default function Chats() {
               <ChatRow
                 item={item}
                 state={states.get(item.id)}
+                activity={activities.get(item.id) ?? null}
                 icon={item.presetId ? (presets.get(item.presetId)?.icon ?? null) : null}
                 now={now}
                 localOnly={localOnly.has(item.id)}

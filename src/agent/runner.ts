@@ -50,6 +50,7 @@ import {
 } from '@shared/branches'
 import {
   activeHistory,
+  autoCompactThreshold,
   compactThreshold,
   contextUsage,
   hasCompactableHistory,
@@ -69,7 +70,13 @@ import {
 } from '@shared/interChat'
 import { clampToolOutput, LIMITS } from '@shared/limits'
 import type { MemoryExtractionResult } from '@shared/memory'
-import { sessionProviderId } from '@shared/models'
+import {
+  INTERRUPT_MARKER_META,
+  interruptMarkerMessage,
+  needsInterruptMark
+} from '@shared/interrupted'
+import { modelNameFor, providerNameFor, sessionProviderId } from '@shared/models'
+import { modelNameOf } from './modelNames'
 import { connectionErrorText, isConnectionFailure } from '@shared/network'
 import { capturedTextFor, effectiveEnvironment } from '@shared/contextCapture'
 import { applyVoiceCallChat } from '@shared/voice'
@@ -389,6 +396,12 @@ interface RunState {
   depth: number
   controller: AbortController
   stopRequested: boolean
+  /**
+   * Parada que não é o usuário cortando o turno (nova versão, a chamada de voz ajustando o
+   * histórico, chat/subagente apagado ou abandonado, conta trancada, app indo para o segundo plano):
+   * nada de marcador da interrupção (= desktop `RunState.quiet`).
+   */
+  quiet?: boolean
   forced: QueuedMessage[]
   done: Promise<LoopOutcome>
   /** Status final de uma parada (ex.: `interrupted` ao ir para o segundo plano). */
@@ -424,6 +437,36 @@ interface ToolOutcome {
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const hasPendingBranch = (sel: BranchSel | undefined): boolean =>
   !!sel && Object.values(sel).includes(null)
+
+/**
+ * `model` (o que o provedor respondeu, senão o pedido) + `modelName` + `providerName` (protocolo
+ * 1.21.0, §4.3.8 — = desktop `modelMeta`) de uma resposta, pelo provedor que de fato atendeu (o da
+ * chamada de voz, se ela trocou o modelo), com o modelo pedido como fallback do nome (apelido
+ * resolvido). Sem nome aqui, o repo (`withModelName`) ainda tenta pelo provedor da sessão.
+ */
+function modelMeta(
+  provider: Provider | null,
+  responded: string | undefined,
+  requested: string
+): Pick<MessageMeta, 'model' | 'modelName' | 'providerName'> {
+  const model = responded ?? requested
+  const pid = provider?.id ?? null
+  const name = modelNameFor(
+    model,
+    modelNameOfProvider(pid, model) ??
+      (requested !== model ? modelNameOfProvider(pid, requested) : undefined)
+  )
+  const providerName = providerNameFor(provider?.name)
+  return {
+    model,
+    ...(name ? { modelName: name } : {}),
+    ...(providerName ? { providerName } : {})
+  }
+}
+
+/** Nome na lista em cache DESTE provedor (sem cair na de outro — o pedido pode ser de outro). */
+const modelNameOfProvider = (pid: string | null, model: string): string | undefined =>
+  pid ? modelNameOf(pid, model) : undefined
 
 const BUSY: readonly SessionStatus[] = [
   'running',
@@ -792,8 +835,43 @@ export class Runner {
     }
   }
 
-  private async onAborted(st: RunState, partial: string): Promise<'continue' | LoopOutcome> {
+  /**
+   * Parada manual que pode gravar o marcador da interrupção (@shared/interrupted, protocolo 1.21.0
+   * §4.3.8 — = desktop): não numa parada "quieta" (`st.quiet`), num loop só de compactação nem num
+   * regenerate que ainda não gravou nada (a parada volta à versão que já existia —
+   * `clearPendingBranch`).
+   */
+  private canMarkInterrupt(st: RunState): boolean {
+    if (st.quiet || st.compactOnly) return false
+    const s = this.repo.session(st.sessionId)
+    return !!s && !hasPendingBranch(s.branchSel)
+  }
+
+  /**
+   * Parada manual no meio do turno sem nada gravado que a registre (entre uma chamada e outra,
+   * compactando): o marcador (`kind: 'interrupt-notice'`), para a request seguinte levar o aviso ao
+   * modelo (`needsInterruptMark`). A parada pensando grava o marcador no próprio `step` (com o
+   * raciocínio e o modelo da chamada).
+   */
+  private markInterrupted(st: RunState): void {
+    if (!this.canMarkInterrupt(st)) return
+    const sent = activeHistory(this.repo.path(st.sessionId)).filter((m) => !isDisplayOnly(m.meta))
+    if (!needsInterruptMark(sent)) return
+    this.append(st.sessionId, interruptMarkerMessage(), { ...INTERRUPT_MARKER_META })
+  }
+
+  /**
+   * Abort (Parar/⚡) em qualquer ponto do loop: injeta forçados e continua, ou encerra. `mark` =
+   * registra a parada no histórico (`markInterrupted`); false no card de falha de conexão cancelado
+   * (o turno terminou como erro, não foi cortado).
+   */
+  private async onAborted(
+    st: RunState,
+    partial: string,
+    mark = true
+  ): Promise<'continue' | LoopOutcome> {
     this.repairTail(st.sessionId)
+    if (mark) this.markInterrupted(st)
     if (!st.stopRequested && st.forced.length && this.repo.session(st.sessionId)) {
       st.controller = new AbortController()
       st.compactOnly = false
@@ -875,7 +953,7 @@ export class Runner {
         this.appendError(st.sessionId, res.error)
         this.emit({ type: 'error', sessionId: st.sessionId, error: res.error })
         if (signal.aborted && !st.stopRequested && st.forced.length) {
-          const r = await this.onAborted(st, '')
+          const r = await this.onAborted(st, '', false)
           if (r === 'continue') continue
           return r
         }
@@ -1197,12 +1275,23 @@ export class Runner {
             },
             {
               interrupted: true,
-              model: acc.model ?? reqSession.model,
+              ...modelMeta(provider, acc.model, reqSession.model),
               durationMs: Date.now() - t0,
               ...withReasoningMs(),
               ...this.voiceReplyMeta(chat, session, acc.content, true)
             }
           )
+        } else if (this.canMarkInterrupt(st)) {
+          // parou pensando (antes de qualquer texto): o marcador (§4.3.8) — a tela mostra só
+          // "Interrompida pelo usuário" e o raciocínio, se houve; a request seguinte leva o aviso ao
+          // modelo (@shared/interrupted); ele mesmo nunca vai como mensagem
+          this.append(session.id, interruptMarkerMessage(acc.reasoning), {
+            ...INTERRUPT_MARKER_META,
+            ...modelMeta(provider, acc.model, reqSession.model),
+            durationMs: Date.now() - t0,
+            ...withReasoningMs(),
+            ...this.voiceReplyMeta(chat, session, '', true)
+          })
         }
         return { kind: 'aborted', partial: acc.content }
       }
@@ -1232,7 +1321,7 @@ export class Runner {
       ...(native ? { native } : {})
     }
     const meta: MessageMeta = {
-      model: acc.model ?? reqSession.model,
+      ...modelMeta(provider, acc.model, reqSession.model),
       durationMs: Date.now() - t0,
       ...withReasoningMs()
     }
@@ -2090,7 +2179,12 @@ export class Runner {
     ])
   }
 
-  async stop(sessionId: string): Promise<void> {
+  /**
+   * Parar (botão, controle remoto, comando `stop`). `quiet` = parada interna que não é o usuário
+   * cortando o turno (nova versão, ajuste da chamada de voz): sem o marcador da interrupção
+   * (`RunState.quiet`).
+   */
+  async stop(sessionId: string, opts: { quiet?: boolean } = {}): Promise<void> {
     // Parar também cancela o resumo da coleta de contexto (nada roda até a próxima mensagem sua)
     this.capture.cancel(sessionId)
     const session = this.repo.session(sessionId)
@@ -2099,6 +2193,7 @@ export class Runner {
     const st = this.runs.get(sessionId)
     if (!st) return
     st.stopRequested = true
+    if (opts.quiet) st.quiet = true
     if (st.forced.length) this.queue.requeueFront(sessionId, st.forced.splice(0))
     st.controller.abort()
     await this.waitDone(st)
@@ -2107,15 +2202,23 @@ export class Runner {
   /**
    * Para tudo do chat (parciais persistidos como no Parar) — troca de host, segundo plano, perda do
    * host. Subagentes em segundo plano não acordam ninguém: os callbacks deles entram como mensagem
-   * no pai já parado (sem novo turno). `clearQueues` descarta o que sobrou nas filas.
+   * no pai já parado (sem novo turno). `clearQueues` descarta o que sobrou nas filas. `quiet` = não é
+   * o usuário cortando o turno (chat apagado, conta trancada, app indo para o segundo plano): sem o
+   * marcador da interrupção; o host passando o chat (§8.8) é parada manual e grava (§4.3.8).
    */
-  async stopChat(chatId: string, clearQueues = false, status?: SessionStatus): Promise<void> {
+  async stopChat(
+    chatId: string,
+    clearQueues = false,
+    status?: SessionStatus,
+    quiet = false
+  ): Promise<void> {
     this.capture.cancelChat(chatId)
     const ids = new Set(this.repo.sessions(chatId).map((s) => s.id))
     for (const r of this.reports.all()) if (ids.has(r.sessionId) && !r.outcome) r.silent = true
     const sts = [...this.runs.values()].filter((s) => s.chatId === chatId)
     for (const st of sts) {
       st.stopRequested = true
+      if (quiet) st.quiet = true
       if (status) st.stopStatus = status
       if (st.forced.length) this.queue.requeueFront(st.sessionId, st.forced.splice(0))
       st.controller.abort()
@@ -2225,7 +2328,8 @@ export class Runner {
   }
 
   private async stopForBranch(sessionId: string): Promise<void> {
-    if (this.runs.has(sessionId)) await this.stop(sessionId)
+    // quieta: a resposta em andamento vai virar outra versão (o parcial com texto ainda fica)
+    if (this.runs.has(sessionId)) await this.stop(sessionId, { quiet: true })
     if (this.runs.has(sessionId)) throw new Error('A sessão ainda está parando; tente novamente.')
   }
 
@@ -2362,7 +2466,8 @@ export class Runner {
     sessionId: string,
     input: VoiceTurnAmend
   ): Promise<{ removed: number; truncated: number }> {
-    if (this.runs.has(sessionId)) await this.stop(sessionId)
+    // quieta: o histórico é ajustado aqui ao que foi ouvido (nada nunca falado fica)
+    if (this.runs.has(sessionId)) await this.stop(sessionId, { quiet: true })
     const spokenBy = typeof input.spoken === 'function' ? input.spoken() : input.spoken
     const path = this.repo.path(sessionId)
     const idx = path.findIndex((m) => m.id === input.userMessageId)
@@ -2463,9 +2568,14 @@ export class Runner {
   }
 
   /** Estado do contexto da sessão (medidor do menu de compactação). */
-  async contextInfo(
-    sessionId: string
-  ): Promise<{ used: number | null; window: number | null; threshold: number; auto: boolean }> {
+  async contextInfo(sessionId: string): Promise<{
+    used: number | null
+    window: number | null
+    threshold: number
+    /** Limite da compactação automática (1.21.0: `autoCompactThreshold`, senão o da sugestão). */
+    autoThreshold: number
+    auto: boolean
+  }> {
     const session = this.repo.session(sessionId)
     const chat = session && this.repo.chat(session.chatId)
     if (!session || !chat) throw new Error('Sessão não encontrada.')
@@ -2474,6 +2584,7 @@ export class Runner {
       used: usage?.used ?? null,
       window: await this.contextWindowFor(chat, session),
       threshold: compactThreshold(chat.config),
+      autoThreshold: autoCompactThreshold(chat.config),
       auto: !!chat.config.autoCompact
     }
   }
@@ -2687,7 +2798,8 @@ export class Runner {
     const usage = contextUsage(history)
     if (!usage) return false
     const window = await this.contextWindowFor(chat, session)
-    return !!window && usage.used >= compactThreshold(chat.config) * window
+    // limite próprio da automática (protocolo 1.21.0, §4.3.6); sem ele, o da sugestão
+    return !!window && usage.used >= autoCompactThreshold(chat.config) * window
   }
 
   /**
@@ -2832,7 +2944,7 @@ export class Runner {
         summaryOf: m.summaryOf,
         compactedCount: m.compactedCount,
         contextEstimate: m.contextEstimate,
-        model: acc.model ?? reqSession.model,
+        ...modelMeta(provider, acc.model, reqSession.model),
         durationMs: this.now() - t0
       }
       const before = contextUsage(history)
@@ -3103,6 +3215,7 @@ export class Runner {
     const live = ids.map((id) => this.runs.get(id)).filter((x): x is RunState => !!x)
     for (const st of live) {
       st.stopRequested = true
+      st.quiet = true
       if (st.forced.length) this.queue.requeueFront(st.sessionId, st.forced.splice(0))
       st.controller.abort()
     }
@@ -3121,6 +3234,7 @@ export class Runner {
     const live = ids.map((id) => this.runs.get(id)).filter((x): x is RunState => !!x)
     for (const st of live) {
       st.stopRequested = true
+      st.quiet = true
       st.forced = []
       st.controller.abort()
     }

@@ -1,5 +1,5 @@
-// Chats só ao vivo no celular como VISUALIZADOR (SYNC_PROTOCOL.md §23, §23.10): a lista "Ao vivo em
-// <host>" (live.list depois de cada welcome com `live_chats` nas caps + live.update/removed/host), o
+// Chats só ao vivo no celular como VISUALIZADOR (SYNC_PROTOCOL.md §23, §23.10): a lista dos chats ao
+// vivo por host (live.list depois de cada welcome com `live_chats` nas caps + live.update/removed/host), o
 // histórico em memória do chat aberto (history.* + rec, ./history.ts), os anexos (attach.put /
 // attach.get, ./attach.ts) e o stream/comandos pelo RemoteController (roteados pelo vínculo ao vivo
 // no servidor). NADA DAQUI É GRAVADO: sem banco, sem arquivo, sem cache de imagem, sem índice de

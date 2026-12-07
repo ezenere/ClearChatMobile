@@ -418,7 +418,8 @@ export function createHostStack(d: HostStackDeps): HostStack {
   }
   const deleteChatLocal = async (chatId: string): Promise<void> => {
     if (runner.busyChats().has(chatId))
-      await runner.stopChat(chatId, true, 'interrupted').catch(() => undefined)
+      // chat sendo apagado: parada quieta (sem o marcador da interrupção)
+      await runner.stopChat(chatId, true, 'interrupted', true).catch(() => undefined)
     writer.deleteChat(chatId)
   }
   /**

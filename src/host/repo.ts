@@ -33,6 +33,8 @@ import {
 import type { ChatStorage, LocalStore } from '@/data/store'
 import type { Plain } from '@/data/types'
 import type { ContentWriter } from './writer'
+import { modelNameFor, providerNameFor, sessionProviderId } from '@shared/models'
+import { modelNameOf } from '@/agent/modelNames'
 
 /** `meta` local → registro (§4.3.8: o marcador de chamada vai como `memory-extraction`). */
 export function metaToWire(meta: MessageMeta): MessageMeta {
@@ -304,7 +306,76 @@ export class ChatRepo {
     return max + 1
   }
 
+  /**
+   * `meta.modelName` (protocolo 1.21.0, §4.3.8): o nome do modelo pela lista em cache do provedor da
+   * sessão, sem rede. Um nome já gravado fica enquanto o `model` não mudar.
+   * `meta.providerName` (o provedor que atendeu — o separador "Agora: …" da tela) = desktop
+   * `withModelName`: o informado (o runner sabe qual atendeu — o da chamada de voz, se ela trocou),
+   * senão o preservado (regravação com o mesmo `model`), senão, numa mensagem nova ou com outro
+   * `model`, o nome do provedor da sessão agora; limpo e cortado (`providerNameFor`).
+   */
+  private withModelName(chatId: string, m: StoredMessage): void {
+    const model = m.meta.model
+    if (!model) return
+    let prev: MessageMeta | undefined | null = null
+    const previous = (): MessageMeta | undefined => {
+      if (prev === null)
+        prev = this.store.getPlain('message', m.id)?.meta as MessageMeta | undefined
+      return prev
+    }
+    let pid: string | null | undefined
+    const providerId = (): string | null => {
+      if (pid === undefined) {
+        const s = this.session(m.sessionId)
+        const config = this.chat(chatId)?.config
+        pid = config ? sessionProviderId(config, s) : (s?.providerId ?? null)
+      }
+      return pid || null
+    }
+    let meta = m.meta
+    // ---- providerName
+    const given = meta.providerName
+    const before = given === undefined ? previous() : undefined
+    let pname: string | undefined
+    if (given === undefined && before && before.model === model) pname = before.providerName
+    else if (
+      given !== undefined &&
+      (previous()?.model === model || !previous() || given !== previous()!.providerName)
+    )
+      pname = providerNameFor(given)
+    else {
+      // novo sem nome, ou `model` mudou e o nome que veio é o que já estava gravado: o da sessão agora
+      const id = providerId()
+      const raw = id ? this.store.getPlain('provider', id)?.name : undefined
+      pname = providerNameFor(typeof raw === 'string' ? raw : undefined)
+    }
+    if (pname !== meta.providerName) {
+      meta = { ...meta }
+      if (pname) meta.providerName = pname
+      else delete meta.providerName
+    }
+    // ---- modelName
+    // nenhuma lista conhece o nome e não há nome a conferir: nada a ler (o caminho comum sem nomes)
+    if (!meta.modelName && !modelNameOf(null, model)) {
+      m.meta = meta
+      return
+    }
+    const p = previous()
+    if (meta.modelName && (!p || p.model === model)) {
+      m.meta = meta
+      return
+    }
+    const name = modelNameFor(model, modelNameOf(providerId(), model))
+    if (name !== meta.modelName) {
+      meta = { ...meta }
+      if (name) meta.modelName = name
+      else delete meta.modelName
+    }
+    m.meta = meta
+  }
+
   private saveMessages(chatId: string, msgs: StoredMessage[], session?: Session | null): void {
+    for (const m of msgs) this.withModelName(chatId, m)
     const items: { type: 'session' | 'message'; id: string; plain: Plain | null }[] = msgs.map(
       (m) => ({
         type: 'message',

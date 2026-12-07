@@ -25,7 +25,8 @@ import {
 } from '../src/live/attach'
 import { liveAttachmentSource } from '../src/live/attachSource'
 import { resolvePushOpen, unavailableText } from '../src/live/navigation'
-import { parseLiveInfo, parseLiveItem, liveStatusText } from '../src/live/types'
+import { parseLiveInfo, parseLiveItem } from '../src/live/types'
+import { liveActivity } from '../src/chat/activity'
 import { LocalStore } from '../src/data/store'
 import { FakeLiveRelay } from './fakeServer'
 import { until } from './hostHarness'
@@ -64,8 +65,9 @@ describe('vetores live.json (§23, §3.10)', () => {
     expect(info.title).toBe('Plano da viagem')
     expect(info.status).toBe('waiting')
     expect(info.pending.approvals).toBe(1)
-    expect(liveStatusText(info, 'online')).toBe('aguardando você')
-    expect(liveStatusText(info, 'grace')).toBe('reconectando…')
+    // a bolinha: amarela (pedindo algo); com o host reconectando, nenhuma
+    expect(liveActivity(info.status, false)).toBe('waiting')
+    expect(liveActivity(info.status, true)).toBeNull()
     // chatId de dentro diferente do de fora → inválido
     expect(parseLiveInfo(back, 'outro-chat')).toBeNull()
   })
