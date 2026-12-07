@@ -73,7 +73,8 @@ function intern(c: CallRail): CallRail {
 
 /**
  * O lugar de cada resposta da lista no trilho (chave da linha). `pending` = o agente segue depois da
- * última resposta gravada (rodando, ainda sem rascunho): a faixa dela aparece e a linha continua.
+ * última resposta gravada (rodando, ainda sem rascunho): a faixa dela aparece, sem linha nem tracejado
+ * até a próxima chamada chegar.
  */
 export function railPlanOf(rows: readonly Row[], pending: boolean): Map<string, CallRail> {
   const plan = planRail(rows.map(entryOf), pending)

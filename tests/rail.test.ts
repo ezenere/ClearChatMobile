@@ -93,13 +93,14 @@ describe('trilho do agente', () => {
     ])
   })
 
-  it('sem tool nenhuma: raciocínio sem bolinha; rodando: a faixa da última chamada já aparece', () => {
+  it('sem tool nenhuma: raciocínio sem bolinha; rodando: a faixa da última chamada aparece sem linha', () => {
     const a = msg({ role: 'assistant', content: 'oi', reasoning: 'r' })
     const p1 = railPlanOf([row(a, 'assistant')], false)
     expect(p1.get(a.id)!.marked).toBe(false)
     const b = msg({ role: 'assistant', content: '', tool_calls: [call('c1')] })
     const p2 = railPlanOf([row(b, 'assistant')], true)
-    expect(p2.get(b.id)).toMatchObject({ after: 'gap', out: true })
+    // rodando, nada ainda abaixo: a faixa aparece, mas a linha não desce (out = false)
+    expect(p2.get(b.id)).toMatchObject({ after: 'gap', out: false })
     expect(railPlanOf([row(b, 'assistant')], false).get(b.id)).toMatchObject({ after: 'end' })
   })
 

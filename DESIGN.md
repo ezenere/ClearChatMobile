@@ -197,7 +197,9 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
     o trecho tem alguma tool. O resto do texto e as notas sem bolinha. No celular o present_file é um
     passo de tool comum (com bolinha).
   - **Linha** de 1 `borderStrong` da primeira à última bolinha do trecho: o texto entre elas fica com
-    a linha ao lado; o resto da **resposta final**, depois da última bolinha, sem linha.
+    a linha ao lado; o resto da **resposta final**, depois da última bolinha, sem linha. A linha e o
+    tracejado só descem da última tool quando já há algo abaixo dela (rodando, sem a próxima chamada
+    ainda, a faixa com a hora aparece sem linha nem tracejado).
   - **Faixa entre chamadas** (`call-gap`, 6 em cima e embaixo): as informações da chamada de cima
     (modelo · tokens · cache · custo · tempo) e o Copiar aparecem ao **tocar na resposta**; a **hora
     sempre** à direita; tracejada (traço 3 `borderStrong` — a cor da linha —, espaço 3) quando a linha passa por ali. A última

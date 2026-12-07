@@ -296,7 +296,7 @@ export default function LiveChatScreen() {
     return out
   }, [view, sending, draft, clock, sid])
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
-  // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a linha segue para baixo)
+  // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
   const links = useMemo(() => railPlanOf(rows, pendingCall), [rows, pendingCall])
   const listExtra = useMemo(
