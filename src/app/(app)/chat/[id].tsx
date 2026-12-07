@@ -23,7 +23,8 @@ import { CompactSheet } from '@/chat/local/CompactSheet'
 import { DivergencePanel } from '@/chat/local/DivergencePanel'
 import { MemorySheet } from '@/chat/local/MemorySheet'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
-import { railPlanOf } from '@/chat/rail'
+import { railPlanWindow } from '@/chat/rail'
+import { useMessageWindow } from '@/chat/useMessageWindow'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -63,6 +64,9 @@ import { IconButton } from '@/ui/Button'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
 import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
+
+/** Lista vazia estável (antes de a conversa carregar). */
+const NO_ROWS: Row[] = []
 
 interface SendingItem {
   key: string
@@ -126,7 +130,6 @@ export default function ChatScreen() {
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [busyDelete, setBusyDelete] = useState(false)
-  const [atBottom, setAtBottom] = useState(true)
   const [sending, setSending] = useState<SendingItem[]>([])
   const [actionMsg, setActionMsg] = useState<StoredMessage | null>(null)
   /** "Apagar" no passo aberto do trilho: a confirmação da folha de ações. */
@@ -228,16 +231,6 @@ export default function ChatScreen() {
   useEffect(() => {
     stick.current = true
   }, [shownSession])
-  const unstick = useCallback(() => {
-    stick.current = false
-  }, [])
-  const followEnd = useCallback(() => {
-    if (stick.current) list.current?.scrollToEnd({ animated: false })
-  }, [])
-  const toEnd = useCallback(() => {
-    stick.current = true
-    list.current?.scrollToEnd({ animated: true })
-  }, [])
   const chatTitleOf = useCallback((cid: string) => {
     const p = store.getPlain('chat', cid)
     return p ? chatTitle(typeof p.title === 'string' ? p.title : '') : null
@@ -306,20 +299,46 @@ export default function ChatScreen() {
 
   const draft = live?.drafts[sid] ?? null
   const clock = live?.reasoningClocks[sid]
-  const rows = useMemo<Row[]>(() => {
-    if (!view) return []
-    const out = [...view.rows]
+  // janela de mensagens (= desktop): só as últimas linhas vão para a lista; o resto monta ao rolar
+  const mw = useMessageWindow(
+    sid,
+    view?.rows ?? NO_ROWS,
+    view?.hiddenRows ?? 0,
+    !!view,
+    list,
+    stick
+  )
+  const attached = mw.r.attached
+  const resetWindow = mw.reset
+  /** Envio e rascunho: sempre no fim (só aparecem com a janela no fim). */
+  const tail = useMemo<Row[]>(() => {
+    const out: Row[] = []
     for (const s of sending)
       if (s.sessionId === sid)
         out.push({ kind: 'sending', key: s.key, type: 'sending', text: s.text, files: s.files })
     if (draft)
       out.push({ kind: 'draft', key: `draft-${sid}`, type: 'draft', draft, sessionId: sid, clock })
     return out
-  }, [view, sending, draft, clock, sid])
+  }, [sending, draft, clock, sid])
+  const rows = useMemo<Row[]>(
+    () => (attached && tail.length ? [...mw.shown, ...tail] : mw.shown),
+    [attached, tail, mw.shown]
+  )
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
   // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
-  const links = useMemo(() => railPlanOf(rows, pendingCall), [rows, pendingCall])
+  const links = useMemo(
+    () =>
+      railPlanWindow(
+        view?.rows ?? NO_ROWS,
+        mw.r.start,
+        mw.r.end,
+        attached ? tail : NO_ROWS,
+        pendingCall
+      ),
+    [view, mw.r.start, mw.r.end, attached, tail, pendingCall]
+  )
+
   const listExtra = useMemo(
     () => ({ ctx, theme: theme.version, links }),
     [ctx, theme.version, links]
@@ -337,6 +356,8 @@ export default function ChatScreen() {
         { key, sessionId: sid, text: input.text, files: input.attachments.length }
       ])
       stick.current = true
+      // lendo lá atrás: a sua mensagem e a resposta aparecem na última página
+      if (!attached) resetWindow()
       try {
         const r = await driver.send(
           id,
@@ -360,7 +381,7 @@ export default function ChatScreen() {
         setSending((x) => x.filter((s) => s.key !== key))
       }
     },
-    [id, sid, busy, toast, driver, local]
+    [id, sid, busy, toast, driver, local, attached, resetWindow]
   )
 
   /** Telefone do cabeçalho: pré-checagem (o que falta, em pt-BR) e liga a chamada. */
@@ -677,21 +698,8 @@ export default function ChatScreen() {
                 getItemType={(r) => r.type}
                 extraData={listExtra}
                 initialScrollIndex={rows.length ? rows.length - 1 : undefined}
-                maintainVisibleContentPosition={{
-                  startRenderingFromBottom: true,
-                  autoscrollToBottomThreshold: 0.2
-                }}
+                {...mw.listProps}
                 contentContainerStyle={{ paddingTop: 12, paddingBottom: 16 }}
-                onScroll={(e) => {
-                  const n = e.nativeEvent
-                  const bottom =
-                    n.contentSize.height - n.contentOffset.y - n.layoutMeasurement.height < 80
-                  if (bottom !== atBottom) setAtBottom(bottom)
-                  if (bottom) stick.current = true
-                }}
-                scrollEventThrottle={100}
-                onScrollBeginDrag={unstick}
-                onContentSizeChange={followEnd}
                 ListEmptyComponent={
                   <View style={st.center}>
                     <Text style={st.goneText}>Nenhuma mensagem nesta sessão.</Text>
@@ -711,10 +719,10 @@ export default function ChatScreen() {
               <Text style={st.goneText}>Nenhuma mensagem ainda.</Text>
             </View>
           )}
-          {!atBottom ? (
+          {!mw.atBottom ? (
             <Pressable
               style={({ pressed }) => [st.toBottom, pressed && { backgroundColor: colors.active }]}
-              onPress={toEnd}
+              onPress={mw.toEnd}
               accessibilityLabel="Ir para o fim"
               testID="scroll-to-bottom"
             >

@@ -21,7 +21,8 @@ import { describeError } from '@/account/errors'
 import { toolLabel } from '@/agent/toolLabels'
 import { ChatAvatar, RenameDialog } from '@/chat/ChatBits'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
-import { railPlanOf } from '@/chat/rail'
+import { railPlanWindow } from '@/chat/rail'
+import { useMessageWindow } from '@/chat/useMessageWindow'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -54,6 +55,9 @@ import { BottomInset } from '@/ui/BottomBar'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
 import { font, makeStyles, radius, spacing, useTheme } from '@/ui/theme'
+
+/** Lista vazia estável (antes de a conversa carregar). */
+const NO_ROWS: Row[] = []
 
 interface SendingItem {
   key: string
@@ -88,7 +92,6 @@ export default function LiveChatScreen() {
   const [renaming, setRenaming] = useState(false)
   const [modelPicker, setModelPicker] = useState(false)
   const [pickProvider, setPickProvider] = useState('')
-  const [atBottom, setAtBottom] = useState(true)
   const [sending, setSending] = useState<SendingItem[]>([])
   const [actionMsg, setActionMsg] = useState<StoredMessage | null>(null)
   /** "Apagar" no passo aberto do trilho: a confirmação da folha de ações. */
@@ -216,9 +219,6 @@ export default function LiveChatScreen() {
   useEffect(() => {
     stick.current = true
   }, [shownSession])
-  const followEnd = useCallback(() => {
-    if (stick.current) list.current?.scrollToEnd({ animated: false })
-  }, [])
   // ---------------- arquivos do host citados (protocolo 1.13.0) ----------------
 
   /** Os arquivos do host estão ao alcance (o mesmo critério do botão "Arquivos do host"). */
@@ -285,20 +285,51 @@ export default function LiveChatScreen() {
 
   const draft = liveView?.drafts[sid] ?? null
   const clock = liveView?.reasoningClocks[sid]
-  const rows = useMemo<Row[]>(() => {
-    if (!view) return []
-    const out = [...view.rows]
+  // janela de mensagens (= desktop): só as últimas linhas vão para a lista; o resto monta ao rolar.
+  // Ela se fixa quando o histórico da sessão terminou de chegar do host.
+  const windowReady =
+    !!view &&
+    lc.phase !== 'loading' &&
+    (view.session.depth === 0 || !!live.history(id)?.sessionLoaded(view.session.id))
+  const mw = useMessageWindow(
+    sid,
+    view?.rows ?? NO_ROWS,
+    view?.hiddenRows ?? 0,
+    windowReady,
+    list,
+    stick
+  )
+  const attached = mw.r.attached
+  const resetWindow = mw.reset
+  /** Envio e rascunho: sempre no fim (só aparecem com a janela no fim). */
+  const tail = useMemo<Row[]>(() => {
+    const out: Row[] = []
     for (const s of sending)
       if (s.sessionId === sid)
         out.push({ kind: 'sending', key: s.key, type: 'sending', text: s.text, files: s.files })
     if (draft)
       out.push({ kind: 'draft', key: `draft-${sid}`, type: 'draft', draft, sessionId: sid, clock })
     return out
-  }, [view, sending, draft, clock, sid])
+  }, [sending, draft, clock, sid])
+  const rows = useMemo<Row[]>(
+    () => (attached && tail.length ? [...mw.shown, ...tail] : mw.shown),
+    [attached, tail, mw.shown]
+  )
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
   // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
-  const links = useMemo(() => railPlanOf(rows, pendingCall), [rows, pendingCall])
+  const links = useMemo(
+    () =>
+      railPlanWindow(
+        view?.rows ?? NO_ROWS,
+        mw.r.start,
+        mw.r.end,
+        attached ? tail : NO_ROWS,
+        pendingCall
+      ),
+    [view, mw.r.start, mw.r.end, attached, tail, pendingCall]
+  )
+
   const listExtra = useMemo(
     () => ({ ctx, theme: theme.version, links }),
     [ctx, theme.version, links]
@@ -335,6 +366,8 @@ export default function LiveChatScreen() {
         { key, sessionId: sid, text: input.text, files: input.attachments.length }
       ])
       stick.current = true
+      // lendo lá atrás: a sua mensagem e a resposta aparecem na última página
+      if (!attached) resetWindow()
       try {
         const r = await remote.send(
           id,
@@ -354,7 +387,7 @@ export default function LiveChatScreen() {
         setSending((x) => x.filter((s) => s.key !== key))
       }
     },
-    [id, sid, busy, toast]
+    [id, sid, busy, toast, attached, resetWindow]
   )
 
   const handlers = useMemo<MessageActionHandlers>(
@@ -634,23 +667,8 @@ export default function LiveChatScreen() {
                   getItemType={(r) => r.type}
                   extraData={listExtra}
                   initialScrollIndex={rows.length ? rows.length - 1 : undefined}
-                  maintainVisibleContentPosition={{
-                    startRenderingFromBottom: true,
-                    autoscrollToBottomThreshold: 0.2
-                  }}
+                  {...mw.listProps}
                   contentContainerStyle={{ paddingTop: 12, paddingBottom: 16 }}
-                  onScroll={(e) => {
-                    const n = e.nativeEvent
-                    const bottom =
-                      n.contentSize.height - n.contentOffset.y - n.layoutMeasurement.height < 80
-                    if (bottom !== atBottom) setAtBottom(bottom)
-                    if (bottom) stick.current = true
-                  }}
-                  scrollEventThrottle={100}
-                  onScrollBeginDrag={() => {
-                    stick.current = false
-                  }}
-                  onContentSizeChange={followEnd}
                   ListEmptyComponent={
                     <View style={st.center}>
                       <Text style={st.goneText}>
@@ -674,16 +692,13 @@ export default function LiveChatScreen() {
                 <Text style={st.goneText}>Nenhuma mensagem ainda.</Text>
               </View>
             )}
-            {!atBottom ? (
+            {!mw.atBottom ? (
               <Pressable
                 style={({ pressed }) => [
                   st.toBottom,
                   pressed && { backgroundColor: colors.active }
                 ]}
-                onPress={() => {
-                  stick.current = true
-                  list.current?.scrollToEnd({ animated: true })
-                }}
+                onPress={mw.toEnd}
                 accessibilityLabel="Ir para o fim"
                 testID="scroll-to-bottom"
               >

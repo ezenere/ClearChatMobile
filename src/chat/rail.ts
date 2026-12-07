@@ -82,6 +82,32 @@ export function railPlanOf(rows: readonly Row[], pending: boolean): Map<string, 
   return plan
 }
 
+/** Resposta gravada com tools: o trecho continua na linha seguinte. */
+const continues = (r: Row): boolean =>
+  r.kind === 'message' && r.type === 'assistant' && hasToolCalls(r.msg)
+const isCall = (r: Row): boolean => r.kind === 'message' && r.type === 'assistant'
+
+/**
+ * O plano só das linhas montadas (`rows[start, end)` + `tail` — envio e rascunho, que só entram com a
+ * janela no fim). O trecho cortado pela janela entra inteiro (de onde ele começa acima a onde termina
+ * abaixo), para a linha e o tracejado continuarem certos nas pontas; o custo fica no tamanho da
+ * janela, não no da conversa.
+ */
+export function railPlanWindow(
+  rows: readonly Row[],
+  start: number,
+  end: number,
+  tail: readonly Row[],
+  pending: boolean
+): Map<string, CallRail> {
+  let a = start
+  while (a > 0 && continues(rows[a - 1])) a--
+  let b = end
+  while (b < rows.length && b > 0 && continues(rows[b - 1]) && isCall(rows[b])) b++
+  const atEnd = b >= rows.length
+  return railPlanOf(atEnd ? [...rows.slice(a, b), ...tail] : rows.slice(a, b), atEnd && pending)
+}
+
 export type DotTone = 'faint' | 'live' | 'success' | 'danger' | 'warning'
 
 /** Cor da bolinha de um passo de tool: pedindo algo, rodando, ok, erro/negada, pendente. */

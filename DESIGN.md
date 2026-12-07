@@ -177,6 +177,14 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
 ## 6. Chat
 
 - **Mensagens**: corpo 16/24 na folha, padding lateral 16, 12 px entre mensagens.
+- **Janela de mensagens** (= desktop, pedido do usuário 2026-12-07; `src/chat/useMessageWindow.ts`,
+  passos em `src/chat/windowSteps.ts`, tamanhos de `src/vendor/renderer/messageWindow.ts`): a lista
+  recebe só as últimas 40 linhas ao abrir; o resto entra 40 por vez **antes** de você chegar à ponta
+  (folga de ~8 telas), sem pular. Subindo, passando de 120 linhas saem as de baixo; descendo de volta,
+  entram as de baixo até o fim e, lá, preso ao fim, saem as de cima. Uma ponta por troca; montar acima
+  só com o dedo na tela ou com a lista parada (no arremesso a correção de posição do FlashList se
+  perde no Android). **Preso ao fim** só por gesto seu: arrastar para cima solta, voltar ao fim
+  descendo prende; o auto-scroll do FlashList fica desligado. O trilho é calculado só sobre a janela.
 - **Balão do usuário**: à direita, raio 22, `bubble` + `onBubble`, padding 10×14, largura máx. 85%.
   Dentro do balão, links, código e metadados usam a cor do texto do balão.
 - **Assistente**: **sem balão**, texto direto na folha, na largura toda.

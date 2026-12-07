@@ -67,6 +67,11 @@ export interface SessionView {
   sel: BranchSel
   /** A tela está numa versão diferente da sincronizada. */
   localOverride: boolean
+  /**
+   * Linhas que as mensagens compactadas dariam e que NÃO estão em `rows` (escondidas antes do
+   * divisor): a janela de mensagens desloca os índices quando isso muda (`@vendor/renderer/messageWindow`).
+   */
+  hiddenRows: number
 }
 
 /** Seleção escolhida só na tela; cai quando a sincronizada muda (§4.3.7, "só na tela"). */
@@ -176,6 +181,7 @@ export function buildSessionView(
       switcherAbove: siblings.has(m.id) && (hidden(m) || !nativeSwitcher(m, session.depth))
     })
   }
+  const oldRows = oldMsgs.filter((m) => !hidden(m) || siblings.has(m.id)).length
   if (oldMsgs.length && showOld) for (const m of oldMsgs) push(m, true)
   if (oldMsgs.length)
     rows.push({
@@ -195,7 +201,8 @@ export function buildSessionView(
     results,
     childByToolCall,
     sel,
-    localOverride: !!override && !selEquals(override, base)
+    localOverride: !!override && !selEquals(override, base),
+    hiddenRows: showOld ? 0 : oldRows
   }
 }
 

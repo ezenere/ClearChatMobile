@@ -3,7 +3,14 @@
 // chamadas (tracejada quando a linha passa), rodapé no fim (regras em @vendor/renderer/rail).
 import { describe, expect, it } from 'vitest'
 import type { StoredMessage, StreamDraft } from '@shared/types'
-import { assistantBlocks, callLines, draftBlocks, railPlanOf, toolDotTone } from '@/chat/rail'
+import {
+  assistantBlocks,
+  callLines,
+  draftBlocks,
+  railPlanOf,
+  railPlanWindow,
+  toolDotTone
+} from '@/chat/rail'
 import type { Row, RowType } from '@/chat/viewModel'
 
 let seq = 0
@@ -130,5 +137,59 @@ describe('trilho do agente', () => {
     expect(toolDotTone(undefined, { streaming: true })).toBe('faint')
     expect(toolDotTone(ok, undefined)).toBe('success')
     expect(toolDotTone(err, undefined)).toBe('danger')
+  })
+})
+
+describe('trilho na janela de mensagens', () => {
+  // uma conversa longa: turnos com trechos de 1 a 4 chamadas, com e sem tools
+  const rows: Row[] = []
+  for (let t = 0; t < 30; t++) {
+    rows.push(row(msg({ role: 'user', content: `pergunta ${t}` }), 'user'))
+    const calls = 1 + (t % 4)
+    for (let c = 0; c < calls; c++) {
+      const last = c === calls - 1
+      const m = msg({
+        role: 'assistant',
+        content: last ? 'resposta' : '',
+        reasoning: c % 2 ? 'r' : undefined,
+        ...(last && t % 3 ? {} : { tool_calls: [call(`t${t}-${c}`)] })
+      })
+      rows.push(row(m, 'assistant'))
+    }
+  }
+  const draft: Row = {
+    kind: 'draft',
+    key: 'draft-s',
+    type: 'draft',
+    draft: { content: 'escrevendo', toolCalls: [] } as unknown as StreamDraft,
+    sessionId: 's'
+  }
+
+  it('cada linha montada tem o mesmo lugar no trilho que na conversa inteira', () => {
+    const full = railPlanOf(rows, false)
+    for (const [start, end] of [
+      [0, 40],
+      [17, 57],
+      [3, 4],
+      [rows.length - 40, rows.length],
+      [55, rows.length]
+    ]) {
+      const w = railPlanWindow(rows, start, end, [], false)
+      for (const r of rows.slice(start, end)) expect(w.get(r.key)).toBe(full.get(r.key))
+    }
+  })
+
+  it('o rascunho e a chamada pendente só contam com a janela no fim', () => {
+    const fullDraft = railPlanOf([...rows, draft], false)
+    const w = railPlanWindow(rows, rows.length - 10, rows.length, [draft], false)
+    expect(w.get('draft-s')).toBe(fullDraft.get('draft-s'))
+    for (const r of rows.slice(-10)) expect(w.get(r.key)).toBe(fullDraft.get(r.key))
+    const pend = railPlanOf(rows, true)
+    const wp = railPlanWindow(rows, rows.length - 10, rows.length, [], true)
+    for (const r of rows.slice(-10)) expect(wp.get(r.key)).toBe(pend.get(r.key))
+    // janela lá atrás: o pendente do fim não muda as linhas de cima
+    const mid = railPlanWindow(rows, 10, 30, [], true)
+    const plain = railPlanOf(rows, false)
+    for (const r of rows.slice(10, 30)) expect(mid.get(r.key)).toBe(plain.get(r.key))
   })
 })

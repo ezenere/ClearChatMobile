@@ -152,6 +152,9 @@ describe('modelo da conversa', () => {
     ])
     const hidden = buildSessionView(chat(ms), mainSession(chat(ms))!, null, false)
     expect(hidden.rows.map((r) => r.key)).toEqual(['compaction-divider', 'k', 'u2'])
+    // a janela de mensagens desloca os índices por isto (u1 e a1; t1 já fica no card da chamada)
+    expect(hidden.hiddenRows).toBe(2)
+    expect(v.hiddenRows).toBe(0)
   })
 
   it('agendamento (1.15.0): disparo e aviso de cancelamento viram card (não balão de usuário)', () => {
