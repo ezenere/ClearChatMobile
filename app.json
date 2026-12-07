@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.ezenere.clearchat",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-foreground.png",
         "backgroundImage": "./assets/images/adaptive-background.png",
