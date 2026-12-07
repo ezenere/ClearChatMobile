@@ -134,6 +134,15 @@ export const BranchSwitcher = memo(function BranchSwitcher({
  */
 export const InRail = createContext(false)
 
+/** Toque na bolinha do nó (ex.: abrir os detalhes da aprovação de uma tool aprovada). */
+export type RailDotAction = { label: string; onPress: () => void }
+
+/**
+ * O passo dentro de um nó registra aqui o que tocar na bolinha faz (`null` = bolinha só de estado).
+ * A bolinha fica no `RailNode` (dentro dos limites dele — no Android um toque fora do pai não chega).
+ */
+export const RailDot = createContext<((action: RailDotAction | null) => void) | null>(null)
+
 /**
  * Cabeçalho de um passo (DESIGN §6): 36 px, chevron 14 que gira (`open` indefinido = sem chevron),
  * ícone 16, nome 14/500 `fg`, resumo 14 `subtle` (mono só no comando), estado à direita;

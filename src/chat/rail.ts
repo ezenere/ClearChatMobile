@@ -1,17 +1,27 @@
-// Trilho do trabalho do agente (= desktop, DESIGN.md §6 "Trilho"; pedido do usuário 2026-12-06),
-// parte pura e testável: o raciocínio e as chamadas de tool são nós (bolinha · passo) ligados por uma
-// linha vertical, que continua entre as respostas seguidas do turno. Texto do agente, notas (busca
-// nativa de tools, fim de chamada) e erros ficam fora do trilho, "normais".
+// Trilho do trabalho do agente (= desktop, DESIGN.md §6 "Trilho"; pedido do usuário 2026-12-06). As
+// regras são as do desktop (`@vendor/renderer/rail`: bolinha cheia no raciocínio e nas tools, vazada
+// na chamada que começa com texto, a linha da primeira à última bolinha do trecho, faixa entre
+// chamadas com as informações da de cima, tracejada quando a linha passa); aqui fica a ponte com a
+// lista do celular: os blocos de cada resposta e o plano a partir das linhas (`Row`).
 import type { StoredMessage, StreamDraft } from '@shared/types'
 import { nativeSearches } from '@shared/toolSearch'
+import { planRail, type BlockKind, type CallRail, type RailEntry } from '@vendor/renderer/rail'
 import type { ToolRun } from '@/remote/mirror'
 import type { Row } from './viewModel'
 
-export type BlockKind = 'reasoning' | 'tool' | 'text' | 'note' | 'error'
+export {
+  callLines,
+  dotOf,
+  SOLO_RAIL,
+  type BlockKind,
+  type BlockLine,
+  type CallRail
+} from '@vendor/renderer/rail'
 
-export const RAIL_KINDS: ReadonlySet<BlockKind> = new Set<BlockKind>(['reasoning', 'tool'])
-
-/** Os blocos de uma resposta gravada, na ordem em que ela é desenhada. */
+/**
+ * Os blocos de uma resposta gravada, na ordem em que ela é desenhada (no celular o present_file é um
+ * passo de tool comum — sem os cards de arquivo do desktop).
+ */
 export function assistantBlocks(m: StoredMessage): BlockKind[] {
   if (m.message.role !== 'assistant') return []
   const out: BlockKind[] = []
@@ -30,51 +40,45 @@ export function draftBlocks(d: StreamDraft, reasoning: boolean): BlockKind[] {
   if (reasoning) out.push('reasoning')
   if (d.content) out.push('text')
   for (const tc of d.toolCalls) out.push(tc.name === 'end_call' ? 'note' : 'tool')
-  // nada ainda além do raciocínio: o "Gerando resposta…" fica fora do trilho
+  // nada ainda além do raciocínio: o "Gerando resposta…"
   if (!d.content && !d.toolCalls.length && !reasoning) out.push('note')
   return out
-}
-
-/** Pontas: começa num passo (`in`); termina num passo e o agente seguiu (`out`). */
-export function railEdges(blocks: BlockKind[], hasTools: boolean): { in: boolean; out: boolean } {
-  if (!blocks.length) return { in: false, out: false }
-  return {
-    in: RAIL_KINDS.has(blocks[0]),
-    out: hasTools && RAIL_KINDS.has(blocks[blocks.length - 1])
-  }
-}
-
-export interface RailLink {
-  /** A linha vem da linha de cima (a 1ª bolinha não abre a linha). */
-  up: boolean
-  /** A linha segue para a linha de baixo (a última bolinha não fecha a linha). */
-  down: boolean
-}
-
-function rowEdges(r: Row): { in: boolean; out: boolean } {
-  if (r.kind === 'message' && r.type === 'assistant')
-    return railEdges(assistantBlocks(r.msg), hasToolCalls(r.msg))
-  if (r.kind === 'draft')
-    return railEdges(
-      draftBlocks(r.draft, !!r.draft.reasoning || r.clock != null),
-      r.draft.toolCalls.length > 0
-    )
-  return { in: false, out: false }
 }
 
 const hasToolCalls = (m: StoredMessage): boolean =>
   m.message.role === 'assistant' && !!m.message.tool_calls?.length
 
-/** Como cada linha da lista se liga às vizinhas no trilho (só as que têm alguma ligação). */
-export function railLinks(rows: readonly Row[]): Map<string, RailLink> {
-  const edges = rows.map(rowEdges)
-  const out = new Map<string, RailLink>()
-  rows.forEach((r, i) => {
-    const up = edges[i].in && !!edges[i - 1]?.out
-    const down = edges[i].out && !!edges[i + 1]?.in
-    if (up || down) out.set(r.key, { up, down })
-  })
-  return out
+/** Uma linha da lista no plano do trilho: resposta do agente, rascunho ou outra coisa (fecha o trecho). */
+function entryOf(r: Row): RailEntry {
+  if (r.kind === 'message' && r.type === 'assistant')
+    return { id: r.key, blocks: assistantBlocks(r.msg), tools: hasToolCalls(r.msg) }
+  if (r.kind === 'draft')
+    return {
+      id: r.key,
+      blocks: draftBlocks(r.draft, !!r.draft.reasoning || r.clock != null),
+      tools: r.draft.toolCalls.length > 0,
+      draft: true
+    }
+  return { id: r.key, blocks: null, tools: false }
+}
+
+// o mesmo objeto para o mesmo lugar no trilho: as linhas (memo) só redesenham quando ele muda
+const interned = new Map<string, CallRail>()
+function intern(c: CallRail): CallRail {
+  const k = `${+c.marked}${+c.into}${+c.out}${c.after}`
+  let v = interned.get(k)
+  if (!v) interned.set(k, (v = Object.freeze({ ...c })))
+  return v
+}
+
+/**
+ * O lugar de cada resposta da lista no trilho (chave da linha). `pending` = o agente segue depois da
+ * última resposta gravada (rodando, ainda sem rascunho): a faixa dela aparece e a linha continua.
+ */
+export function railPlanOf(rows: readonly Row[], pending: boolean): Map<string, CallRail> {
+  const plan = planRail(rows.map(entryOf), pending)
+  for (const [k, v] of plan) plan.set(k, intern(v))
+  return plan
 }
 
 export type DotTone = 'faint' | 'live' | 'success' | 'danger' | 'warning'

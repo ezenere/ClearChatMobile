@@ -151,7 +151,7 @@ function ThemePreview() {
         </Text>
         <View style={styles.previewComposer}>
           <View style={styles.previewPlus}>
-            <Ionicons name="add" size={12} color={colors.subtle} />
+            <Ionicons name="attach" size={14} color={colors.subtle} />
           </View>
           <Text style={styles.previewPlaceholder}>Mensagem…</Text>
           <View style={styles.previewSend}>
@@ -204,8 +204,10 @@ const useStyles = makeStyles((c) => ({
     backgroundColor: c.bg,
     borderTopLeftRadius: 14,
     borderTopRightRadius: 14,
-    padding: 12,
-    gap: 8
+    paddingTop: 12,
+    paddingHorizontal: 12,
+    gap: 8,
+    overflow: 'hidden'
   },
   previewBubble: {
     alignSelf: 'flex-end',
@@ -217,23 +219,20 @@ const useStyles = makeStyles((c) => ({
   previewBubbleText: { color: c.onBubble, fontSize: 13 },
   previewReply: { color: c.fg, fontSize: 13, lineHeight: 19 },
   previewAccent: { color: c.accentStrong },
+  // o composer é a faixa do pé da tela, de ponta a ponta e até a borda (sem borda nem raio)
   previewComposer: {
     marginTop: 'auto',
-    height: 38,
+    marginHorizontal: -12,
+    height: 42,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 8,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: c.borderStrong,
+    paddingHorizontal: 10,
     backgroundColor: c.surface
   },
   previewPlus: {
     width: 22,
     height: 22,
-    borderRadius: 11,
-    backgroundColor: c.hover,
     alignItems: 'center',
     justifyContent: 'center'
   },

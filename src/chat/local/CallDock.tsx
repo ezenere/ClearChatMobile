@@ -19,7 +19,8 @@ import { toolSearchViewOf } from '@/settings/toolSearchUi'
 import { useVoiceCallInheritance } from '@/settings/voiceUi'
 import { Sheet } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
-import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
+import { BottomInset } from '@/ui/BottomBar'
+import { makeStyles, spacing, useTheme } from '@/ui/theme'
 import { useCallView, voice } from '@/voice/react'
 
 const PHASE: Record<string, string> = {
@@ -53,114 +54,119 @@ export function CallDock() {
       (!v.clips.missing || v.clips.missing.some((c) => c !== 'THANKS')))
   return (
     <View style={s.dock} testID="voice-call-dock">
-      <View style={s.head}>
-        <View style={[s.live, { backgroundColor: st.muted ? colors.faint : colors.danger }]} />
-        <Text style={s.phase} testID="voice-call-phase">
-          {phase}
-        </Text>
-        <Text style={s.clock}>{formatCallClock(elapsed)}</Text>
-        {v.ducked ? (
-          <Text style={s.ducked} testID="voice-call-ducked">
-            falando por cima · voz baixa
+      <View style={s.body}>
+        <View style={s.head}>
+          <View style={[s.live, { backgroundColor: st.muted ? colors.faint : colors.danger }]} />
+          <Text style={s.phase} testID="voice-call-phase">
+            {phase}
           </Text>
-        ) : v.deaf ? (
-          <Text style={s.deaf} testID="voice-call-deaf">
-            mic em pausa
+          <Text style={s.clock}>{formatCallClock(elapsed)}</Text>
+          {v.ducked ? (
+            <Text style={s.ducked} testID="voice-call-ducked">
+              falando por cima · voz baixa
+            </Text>
+          ) : v.deaf ? (
+            <Text style={s.deaf} testID="voice-call-deaf">
+              mic em pausa
+            </Text>
+          ) : null}
+        </View>
+        <View style={s.meter}>
+          <View
+            style={[
+              s.meterFill,
+              { width: `${Math.min(100, Math.round(v.level * 900))}%` },
+              st.muted || v.deaf ? { backgroundColor: colors.faint } : null
+            ]}
+          />
+        </View>
+        {v.live.text ? (
+          <Text
+            style={[s.liveText, v.live.state !== 'final' && { opacity: 0.6 }]}
+            numberOfLines={2}
+            testID="voice-call-live"
+          >
+            {v.live.text}
           </Text>
         ) : null}
+        {v.error ? (
+          <Pressable onPress={() => voice.call.clearError()} testID="voice-call-error">
+            <Text style={s.err}>{v.error}</Text>
+          </Pressable>
+        ) : null}
+        {clipsHint ? (
+          <Pressable
+            style={s.clips}
+            disabled={v.clips.state === 'generating'}
+            onPress={() =>
+              void voice.call
+                .generateClips()
+                .catch((e: unknown) => toast(describeError(e), 'danger'))
+            }
+            testID="voice-call-gen-clips"
+          >
+            {v.clips.state === 'generating' ? (
+              <ActivityIndicator size={12} color={colors.accentStrong} />
+            ) : (
+              <Ionicons name="musical-notes-outline" size={16} color={colors.accentStrong} />
+            )}
+            <Text style={s.clipsText}>
+              {v.clips.state === 'generating'
+                ? `Gerando clipes… ${v.clips.done ?? 0}/${v.clips.total ?? 0}`
+                : v.clips.missing?.includes('FILLER')
+                  ? 'Sem clipes dos preâmbulos — gerar com a voz da chamada'
+                  : 'Frases de ferramenta sem clipe (saem ao vivo) — gerar com a voz da chamada'}
+            </Text>
+          </Pressable>
+        ) : null}
+        <View style={s.actions}>
+          <Pressable
+            onPress={() => void voice.call.toggleMute()}
+            style={({ pressed }) => [
+              s.btn,
+              st.muted ? s.btnOn : pressed && { backgroundColor: colors.active }
+            ]}
+            accessibilityLabel={st.muted ? 'Ligar o microfone' : 'Silenciar o microfone'}
+            testID="voice-call-mute"
+          >
+            <Ionicons
+              name={st.muted ? 'mic-off' : 'mic-outline'}
+              size={20}
+              color={st.muted ? colors.danger : colors.fg}
+            />
+          </Pressable>
+          <Pressable
+            onPress={() => voice.call.interrupt()}
+            disabled={!v.playing}
+            style={({ pressed }) => [
+              s.btn,
+              s.wide,
+              pressed && { backgroundColor: colors.active },
+              !v.playing && { opacity: 0.42 }
+            ]}
+            accessibilityLabel="Interromper a fala do assistente"
+            testID="voice-call-interrupt"
+          >
+            <Ionicons name="hand-left-outline" size={18} color={colors.fg} />
+            <Text style={s.btnText}>Interromper</Text>
+          </Pressable>
+          {/* encerrar a chamada: o único preenchimento `danger` (ação destrutiva de mídia) */}
+          <Pressable
+            onPress={() => voice.call.stop()}
+            style={({ pressed }) => [s.btn, s.hang, pressed && { opacity: 0.86 }]}
+            accessibilityLabel="Desligar"
+            testID="voice-call-hangup"
+          >
+            <Ionicons
+              name="call"
+              size={20}
+              color={colors.onAccent}
+              style={{ transform: [{ rotate: '135deg' }] }}
+            />
+          </Pressable>
+        </View>
       </View>
-      <View style={s.meter}>
-        <View
-          style={[
-            s.meterFill,
-            { width: `${Math.min(100, Math.round(v.level * 900))}%` },
-            st.muted || v.deaf ? { backgroundColor: colors.faint } : null
-          ]}
-        />
-      </View>
-      {v.live.text ? (
-        <Text
-          style={[s.liveText, v.live.state !== 'final' && { opacity: 0.6 }]}
-          numberOfLines={2}
-          testID="voice-call-live"
-        >
-          {v.live.text}
-        </Text>
-      ) : null}
-      {v.error ? (
-        <Pressable onPress={() => voice.call.clearError()} testID="voice-call-error">
-          <Text style={s.err}>{v.error}</Text>
-        </Pressable>
-      ) : null}
-      {clipsHint ? (
-        <Pressable
-          style={s.clips}
-          disabled={v.clips.state === 'generating'}
-          onPress={() =>
-            void voice.call.generateClips().catch((e: unknown) => toast(describeError(e), 'danger'))
-          }
-          testID="voice-call-gen-clips"
-        >
-          {v.clips.state === 'generating' ? (
-            <ActivityIndicator size={12} color={colors.accentStrong} />
-          ) : (
-            <Ionicons name="musical-notes-outline" size={16} color={colors.accentStrong} />
-          )}
-          <Text style={s.clipsText}>
-            {v.clips.state === 'generating'
-              ? `Gerando clipes… ${v.clips.done ?? 0}/${v.clips.total ?? 0}`
-              : v.clips.missing?.includes('FILLER')
-                ? 'Sem clipes dos preâmbulos — gerar com a voz da chamada'
-                : 'Frases de ferramenta sem clipe (saem ao vivo) — gerar com a voz da chamada'}
-          </Text>
-        </Pressable>
-      ) : null}
-      <View style={s.actions}>
-        <Pressable
-          onPress={() => void voice.call.toggleMute()}
-          style={({ pressed }) => [
-            s.btn,
-            st.muted ? s.btnOn : pressed && { backgroundColor: colors.active }
-          ]}
-          accessibilityLabel={st.muted ? 'Ligar o microfone' : 'Silenciar o microfone'}
-          testID="voice-call-mute"
-        >
-          <Ionicons
-            name={st.muted ? 'mic-off' : 'mic-outline'}
-            size={20}
-            color={st.muted ? colors.danger : colors.fg}
-          />
-        </Pressable>
-        <Pressable
-          onPress={() => voice.call.interrupt()}
-          disabled={!v.playing}
-          style={({ pressed }) => [
-            s.btn,
-            s.wide,
-            pressed && { backgroundColor: colors.active },
-            !v.playing && { opacity: 0.42 }
-          ]}
-          accessibilityLabel="Interromper a fala do assistente"
-          testID="voice-call-interrupt"
-        >
-          <Ionicons name="hand-left-outline" size={18} color={colors.fg} />
-          <Text style={s.btnText}>Interromper</Text>
-        </Pressable>
-        {/* encerrar a chamada: o único preenchimento `danger` (ação destrutiva de mídia) */}
-        <Pressable
-          onPress={() => voice.call.stop()}
-          style={({ pressed }) => [s.btn, s.hang, pressed && { opacity: 0.86 }]}
-          accessibilityLabel="Desligar"
-          testID="voice-call-hangup"
-        >
-          <Ionicons
-            name="call"
-            size={20}
-            color={colors.onAccent}
-            style={{ transform: [{ rotate: '135deg' }] }}
-          />
-        </Pressable>
-      </View>
+      <BottomInset />
     </View>
   )
 }
@@ -243,15 +249,10 @@ function ChatVoiceBody({ chatId }: { chatId: string }) {
 }
 
 const useStyles = makeStyles((c) => ({
-  // no lugar do composer: card `elevated` raio 22 (o mesmo contorno do composer)
-  dock: {
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: c.borderStrong,
-    backgroundColor: c.elevated,
-    padding: spacing.md,
-    gap: 10
-  },
+  // no lugar do composer e da mesma forma: faixa `surface` de ponta a ponta, sem borda nem cantos, que
+  // desce até a borda da tela (o recuo inferior fica dentro dela — ui/BottomBar.tsx)
+  dock: { alignSelf: 'stretch', backgroundColor: c.surface },
+  body: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   live: { width: 8, height: 8, borderRadius: 4 },
   phase: { color: c.fg, fontSize: 16, fontWeight: '600', flex: 1 },

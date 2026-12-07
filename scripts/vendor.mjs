@@ -189,7 +189,9 @@ const GROUPS = {
       // 1.10.0: rótulos das unidades da herança, texto do valor herdado e o ambiente da herança
       'inherit.ts',
       'audio/silence.ts',
-      'audio/pcm.ts'
+      'audio/pcm.ts',
+      // trilho do agente: bolinhas, linha entre a 1ª e a última, faixa entre chamadas (= desktop)
+      'rail.ts'
     ]
   }
 }

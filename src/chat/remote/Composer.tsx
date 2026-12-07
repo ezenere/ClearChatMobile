@@ -45,6 +45,7 @@ import {
   uploadAttachments,
   type PreparedAttachment
 } from '@/remote/upload'
+import { BottomInset } from '@/ui/BottomBar'
 import type { IconName } from '@/ui/Button'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
@@ -656,7 +657,6 @@ export function RemoteComposer({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={c.queueScroll}
             contentContainerStyle={c.queue}
           >
             {queue.map((q) => (
@@ -1019,6 +1019,8 @@ export function RemoteComposer({
             </Pressable>
           </View>
         )}
+        {/* a faixa desce até a borda da tela (o recuo da barra de gestos fica dentro dela) */}
+        <BottomInset />
       </View>
       {chip ? (
         <Sheet
@@ -1091,11 +1093,10 @@ export function RemoteComposer({
 }
 
 const useStyles = makeStyles((k) => ({
-  // fila: cards `surface` raio 16 sem anel acima do composer (DESIGN §6)
+  // fila: cards `surface` raio 16 sem anel, na folha, acima da faixa do composer (DESIGN §6); o
+  // composer vai de ponta a ponta, então a rolagem também (8 px de respiro nas pontas)
   queueWrap: { marginBottom: spacing.sm, gap: 6 },
-  queueLabel: { color: k.subtle, fontSize: 13, marginLeft: 4 },
-  // a rolagem vai de ponta a ponta da folha (o pé da conversa tem 8 px de margem)
-  queueScroll: { marginHorizontal: -spacing.sm },
+  queueLabel: { color: k.subtle, fontSize: 13, marginLeft: spacing.md },
   queue: { gap: spacing.sm, paddingHorizontal: spacing.sm },
   chip: {
     flexDirection: 'row',
@@ -1118,13 +1119,12 @@ const useStyles = makeStyles((k) => ({
     justifyContent: 'center',
     backgroundColor: k.hover
   },
-  // o card do composer: `surface` raio 22, borda 1 `borderStrong`
+  // o pé da tela inteiro é o composer (ui/BottomBar.tsx): faixa `surface` de ponta a ponta, sem
+  // borda nem cantos, que desce até a borda da tela (o recuo inferior fica dentro dela)
   box: {
+    alignSelf: 'stretch',
     backgroundColor: k.surface,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: k.borderStrong,
-    overflow: 'hidden'
+    paddingTop: spacing.xs
   },
   atts: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: 10 },
   att: {
@@ -1208,21 +1208,20 @@ const useStyles = makeStyles((k) => ({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs,
     paddingHorizontal: spacing.sm,
     paddingBottom: spacing.sm
   },
-  // botões do composer: pílula de 36, `hover` + ícone `subtle`; pressionado `active` + `fg`
+  // botões do composer: só o ícone (`subtle`) na própria faixa, sem pílula; pressionado `active` + `fg`
   iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: k.hover
+    justifyContent: 'center'
   },
   iconBtnOn: { backgroundColor: k.active },
-  iconBtnOff: { backgroundColor: k.hover },
+  iconBtnOff: {},
   finish: { backgroundColor: k.accentSoft },
   dim: { opacity: 0.42 },
   status: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },

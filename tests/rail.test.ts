@@ -1,9 +1,9 @@
-// Trilho do agente (2026-12-06, = desktop): os blocos de cada resposta (raciocínio e tools no trilho;
-// texto, notas e erros fora), as pontas de cada linha e como a lista liga as vizinhas — a linha
-// segue entre respostas seguidas do turno que terminam e começam num passo.
+// Trilho do agente (2026-12-06, = desktop): os blocos de cada resposta e o plano a partir das linhas
+// da lista — bolinha no raciocínio e nas tools, a linha da 1ª à última bolinha do trecho, faixa entre
+// chamadas (tracejada quando a linha passa), rodapé no fim (regras em @vendor/renderer/rail).
 import { describe, expect, it } from 'vitest'
 import type { StoredMessage, StreamDraft } from '@shared/types'
-import { assistantBlocks, draftBlocks, railEdges, railLinks, toolDotTone } from '@/chat/rail'
+import { assistantBlocks, callLines, draftBlocks, railPlanOf, toolDotTone } from '@/chat/rail'
 import type { Row, RowType } from '@/chat/viewModel'
 
 let seq = 0
@@ -52,38 +52,58 @@ describe('trilho do agente', () => {
     expect(assistantBlocks(msg({ role: 'user', content: 'oi' }))).toEqual([])
   })
 
-  it('pontas: começa num passo; segue só se termina num passo e chamou tools', () => {
-    expect(railEdges(['reasoning', 'tool'], true)).toEqual({ in: true, out: true })
-    expect(railEdges(['text', 'tool'], true)).toEqual({ in: false, out: true })
-    expect(railEdges(['reasoning', 'text'], false)).toEqual({ in: true, out: false })
-    expect(railEdges(['tool', 'error'], true)).toEqual({ in: true, out: false })
-    expect(railEdges([], false)).toEqual({ in: false, out: false })
-  })
-
-  it('a lista liga respostas seguidas do turno; texto e mensagens do usuário quebram a linha', () => {
+  it('plano: faixa entre chamadas do turno, tracejada da 1ª à última bolinha; resposta final sem linha', () => {
     const u = msg({ role: 'user', content: 'ache o bug' })
-    const a1 = msg({ role: 'assistant', content: '', reasoning: 'r', tool_calls: [call('c1')] })
+    const a1 = msg({
+      role: 'assistant',
+      content: 'Vou procurar.',
+      reasoning: 'r',
+      tool_calls: [call('c1')]
+    })
     const a2 = msg({ role: 'assistant', content: '', tool_calls: [call('c2')] })
-    const a3 = msg({ role: 'assistant', content: 'Achei; vou conferir.', tool_calls: [call('c3')] })
-    const a4 = msg({ role: 'assistant', content: 'Resposta final.' }, { reasoningMs: 500 })
-    const rows = [
-      row(u, 'user'),
-      row(a1, 'assistant'),
-      row(a2, 'assistant'),
-      row(a3, 'assistant'),
-      row(a4, 'assistant')
-    ]
-    const links = railLinks(rows)
-    expect(links.get(u.id)).toBeUndefined()
-    expect(links.get(a1.id)).toEqual({ up: false, down: true })
-    // a2 termina num passo, mas a3 começa com texto: a linha para em a2
-    expect(links.get(a2.id)).toEqual({ up: true, down: false })
-    // a3 termina num passo e a4 começa com o raciocínio: continua
-    expect(links.get(a3.id)).toEqual({ up: false, down: true })
-    expect(links.get(a4.id)).toEqual({ up: true, down: false })
+    const a3 = msg({ role: 'assistant', content: 'Resposta final.' }, { reasoningMs: 500 })
+    const rows = [row(u, 'user'), row(a1, 'assistant'), row(a2, 'assistant'), row(a3, 'assistant')]
+    const plan = railPlanOf(rows, false)
+    expect(plan.get(u.id)).toBeUndefined()
+    const l1 = callLines(assistantBlocks(a1), plan.get(a1.id)!)
+    // raciocínio (bolinha, linha para baixo) · texto (linha ao lado) · tool (linha dos dois lados)
+    expect(l1.lines).toEqual([
+      { dot: true, hollow: false, up: false, down: true },
+      { dot: false, hollow: false, up: true, down: true },
+      { dot: true, hollow: false, up: true, down: true }
+    ])
+    expect(plan.get(a1.id)!.after).toBe('gap')
+    expect(l1.dashed).toBe(true)
+    // a última chamada: o raciocínio tem bolinha (a linha termina nele); o texto final sem linha
+    const l3 = callLines(assistantBlocks(a3), plan.get(a3.id)!)
+    expect(l3.lines).toEqual([
+      { dot: true, hollow: false, up: true, down: false },
+      { dot: false, hollow: false, up: false, down: false }
+    ])
+    expect(plan.get(a3.id)!.after).toBe('end')
   })
 
-  it('o rascunho continua o trilho da resposta gravada logo acima', () => {
+  it('resposta final sem raciocínio: abre com a bolinha vazada e a linha termina nela', () => {
+    const a1 = msg({ role: 'assistant', content: '', tool_calls: [call('c1')] })
+    const a2 = msg({ role: 'assistant', content: 'Pronto.' })
+    const plan = railPlanOf([row(a1, 'assistant'), row(a2, 'assistant')], false)
+    expect(callLines(assistantBlocks(a1), plan.get(a1.id)!).dashed).toBe(true)
+    expect(callLines(assistantBlocks(a2), plan.get(a2.id)!).lines).toEqual([
+      { dot: true, hollow: true, up: true, down: false }
+    ])
+  })
+
+  it('sem tool nenhuma: raciocínio sem bolinha; rodando: a faixa da última chamada já aparece', () => {
+    const a = msg({ role: 'assistant', content: 'oi', reasoning: 'r' })
+    const p1 = railPlanOf([row(a, 'assistant')], false)
+    expect(p1.get(a.id)!.marked).toBe(false)
+    const b = msg({ role: 'assistant', content: '', tool_calls: [call('c1')] })
+    const p2 = railPlanOf([row(b, 'assistant')], true)
+    expect(p2.get(b.id)).toMatchObject({ after: 'gap', out: true })
+    expect(railPlanOf([row(b, 'assistant')], false).get(b.id)).toMatchObject({ after: 'end' })
+  })
+
+  it('o rascunho liga com a chamada de cima, sem faixa; mesmo lugar = mesmo objeto (memo das linhas)', () => {
     const a1 = msg({ role: 'assistant', content: '', tool_calls: [call('c1')] })
     const draft: StreamDraft = {
       content: '',
@@ -95,8 +115,10 @@ describe('trilho do agente', () => {
       { kind: 'draft', key: 'draft-s', type: 'draft', draft, sessionId: 's' }
     ]
     expect(draftBlocks(draft, true)).toEqual(['reasoning'])
-    expect(railLinks(rows).get('draft-s')).toEqual({ up: true, down: false })
-    expect(railLinks(rows).get(a1.id)).toEqual({ up: false, down: true })
+    const plan = railPlanOf(rows, false)
+    expect(plan.get('draft-s')).toMatchObject({ into: true, after: 'none' })
+    expect(plan.get(a1.id)).toMatchObject({ out: true, after: 'gap' })
+    expect(railPlanOf(rows, false).get(a1.id)).toBe(plan.get(a1.id))
   })
 
   it('cor da bolinha da tool pelo estado', () => {

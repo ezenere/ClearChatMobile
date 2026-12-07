@@ -5,10 +5,9 @@
 // pergunta pendente) ganha a moldura de aviso. Somente leitura nesta fase.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons'
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { toolContentText } from '@shared/attachments'
-import { approxTokens } from '@shared/limits'
 import { toolLabel } from '@/agent/toolLabels'
 import type { AskUserRecord, ContentPart, Session, StoredMessage } from '@shared/types'
 import { TOOL_ALIASES } from '@shared/types'
@@ -17,19 +16,18 @@ import type { ToolRun } from '@/remote/mirror'
 import type { IconName } from '@/ui/Button'
 import { font, makeStyles, radius, useTheme, type Colors } from '@/ui/theme'
 import { FileChip, ImageThumb } from './Attachments'
-import { formatTokens } from './format'
 import { parseArgs, prettyJson, toolIcon, toolSummary } from './toolSummary'
-import { Collapsible, MonoBlock } from './ui'
+import { Collapsible, MonoBlock, RailDot } from './ui'
 
 type Status = 'ok' | 'error' | 'denied' | 'cancelled' | 'pending'
 
-// `iconOnly`: só o ícone (o texto vai no rótulo de acessibilidade) — ok/erro (= desktop)
+// selo à direita: ok/erro não têm (a bolinha do trilho diz — = desktop, 2026-12-06)
 function statusOf(
   c: Colors
-): Record<Status, { label: string; color: string; icon: IconName | null; iconOnly?: boolean }> {
+): Record<Status, { label: string; color: string; icon: IconName | null } | null> {
   return {
-    ok: { label: 'ok', color: c.success, icon: 'checkmark', iconOnly: true },
-    error: { label: 'erro', color: c.danger, icon: 'close', iconOnly: true },
+    ok: null,
+    error: null,
     denied: { label: 'negada', color: c.danger, icon: 'ban-outline' },
     cancelled: { label: 'interrompida', color: c.subtle, icon: 'ban-outline' },
     pending: { label: 'sem resultado', color: c.faint, icon: null }
@@ -195,9 +193,7 @@ export const ToolCard = memo(function ToolCard({
   chatTitle,
   onOpenSession,
   live,
-  onSmartOverride,
-  meta,
-  footer
+  onSmartOverride
 }: {
   call: { id: string; name: string; arguments: string }
   result?: StoredMessage
@@ -209,10 +205,6 @@ export const ToolCard = memo(function ToolCard({
   live?: ToolLive
   /** "Executar mesmo assim" depois de uma rejeição do Smart-Approve (comando smart_override). */
   onSmartOverride?: (messageId: string) => void
-  /** Metadados da mensagem à vista (toque na mensagem): mostra o tamanho do resultado. */
-  meta?: boolean
-  /** No trilho: informações e opções da resposta (modelo · tokens · hora · Copiar · Apagar), no passo aberto. */
-  footer?: ReactNode
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -243,8 +235,22 @@ export const ToolCard = memo(function ToolCard({
       .filter(Boolean)
       .join(' · ')
   const subId = result?.meta.subSessionId ?? subSession?.id
-  const STATUS = statusOf(colors)
-  const S = STATUS[status] ?? STATUS.ok
+  const S = statusOf(colors)[status]
+  // tool aprovada: tocar na bolinha do trilho abre/fecha os detalhes da aprovação (= desktop)
+  const setDot = useContext(RailDot)
+  const approvedTitle = outcome?.kind === 'approved' ? outcome.title : null
+  useEffect(() => {
+    if (!setDot) return
+    setDot(
+      approvedTitle
+        ? {
+            label: `${approvedTitle} — detalhes da aprovação`,
+            onPress: () => setDetails((d) => !d)
+          }
+        : null
+    )
+    return () => setDot(null)
+  }, [setDot, approvedTitle])
 
   const smart = result?.meta.smartApprove
   const liveChip =
@@ -295,7 +301,7 @@ export const ToolCard = memo(function ToolCard({
       ) : null}
       <Text style={[st.chipText, { color: liveChip.color }]}>{liveChip.text}</Text>
     </View>
-  ) : (
+  ) : S ? (
     <Pressable
       disabled={!outcome}
       onPress={() => setDetails((d) => !d)}
@@ -304,13 +310,10 @@ export const ToolCard = memo(function ToolCard({
       testID="tool-status"
       accessibilityLabel={outcome ? `${outcome.title} — detalhes` : S.label}
     >
-      {S.icon ? <Ionicons name={S.icon} size={S.iconOnly ? 16 : 14} color={S.color} /> : null}
-      {S.iconOnly ? null : <Text style={[st.chipText, { color: S.color }]}>{S.label}</Text>}
-      {outcome?.kind === 'approved' ? (
-        <Ionicons name="shield-checkmark-outline" size={12} color={S.color} />
-      ) : null}
+      {S.icon ? <Ionicons name={S.icon} size={14} color={S.color} /> : null}
+      <Text style={[st.chipText, { color: S.color }]}>{S.label}</Text>
     </Pressable>
-  )
+  ) : null
 
   // corpo do passo, sempre à vista (recuado, com a linha à esquerda): negada, tarefa do
   // subagente, mensagem entre chats, questionário, mídia — os argumentos/resultado entram ao abrir
@@ -443,16 +446,7 @@ export const ToolCard = memo(function ToolCard({
             ? 'danger'
             : undefined
       }
-      right={
-        <View style={st.right}>
-          {result && (open || meta) ? (
-            <Text style={st.size}>
-              ~{formatTokens(approxTokens(resultText.length))} tok{media.length ? ' + mídia' : ''}
-            </Text>
-          ) : null}
-          {chip}
-        </View>
-      }
+      right={chip ? <View style={st.right}>{chip}</View> : undefined}
       below={body.length ? body : undefined}
     >
       <MonoBlock label="Argumentos" text={prettyJson(call.arguments)} testID="tool-args" />
@@ -468,7 +462,6 @@ export const ToolCard = memo(function ToolCard({
       ) : live?.run || live?.awaiting ? null : (
         <Text style={st.reason}>Sem resultado registrado.</Text>
       )}
-      {footer}
     </Collapsible>
   )
 })
@@ -514,7 +507,6 @@ const useStyles = makeStyles((c) => ({
   smallBtnText: { color: c.fg, fontSize: 14, fontWeight: '500' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  size: { color: c.faint, fontSize: 12, fontVariant: ['tabular-nums'] },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
   chipText: { fontSize: 12 },
   band: { gap: 8 },

@@ -16,9 +16,10 @@ estilo nunca muda opções, textos, fluxos, `testID` ou nomes acessíveis.
    arredondados (`radius.sheet` = 24) que começa logo abaixo do cabeçalho e vai até a borda de baixo
    da tela (o recuo inferior fica dentro da folha). Tela sem cabeçalho (entrar, desbloquear): a folha
    começa abaixo da barra de status.
-3. **Controles em pílula, conteúdo em raio 12–16.** Botões de ícone, chips, busca, botões do
-   composer, FAB e seletor de cor são pílulas; botões e campos têm raio 12; cards, grupos e composer,
-   16; balões, 22; a folha e as folhas de baixo, 24.
+3. **Controles em pílula, conteúdo em raio 12–16.** Botões de ícone, chips, busca, FAB e seletor de
+   cor são pílulas; botões e campos têm raio 12; cards e grupos, 16; balões, 22; a folha e as folhas
+   de baixo, 24. O pé da tela (composer, barra da chamada, botão principal) não tem raio: é uma faixa
+   de ponta a ponta (§4 "Barra fixa embaixo").
 4. **Ação neutra de alto contraste, cor do tema para estado.** Enviar e "Novo chat" (FAB) usam `action`
    (quase branco no escuro, quase preto no claro). A cor do tema (`accent`) marca seleção, switches
    ligados, links, o botão primário e os balões do usuário.
@@ -141,9 +142,13 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
 - **Título grande** (lista de chats): 30/700 `fg` na moldura, à esquerda, com as ações à direita.
 - **Barra de status**: ícones claros no escuro e escuros no claro (`StatusBar style` segue o
   esquema); a cor do sistema por trás (`expo-system-ui`) = `frame`.
-- **Barra fixa embaixo** (`BottomBarButton`, salvar / começar conversa): o botão primário de 48 (raio 12) fica na própria folha (fundo `bg`, sem borda nem faixa de outra cor), com 16 px nas laterais e
-  12 px em cima; o recuo inferior fica abaixo dele, na cor da folha, e some com o teclado. Com a ação
-  secundária: dois botões lado a lado (secondary à esquerda). Nada de faixa colorida de ponta a ponta.
+- **Barra fixa embaixo** (`ui/BottomBar.tsx`): o próprio elemento é o pé da tela, de ponta a ponta,
+  sem borda, sem cantos e sem margem, e a cor dele desce até a borda da tela (o recuo da barra de
+  gestos fica dentro dele e some com o teclado — a barra encosta no teclado). Vale para o composer e a
+  barra da chamada (§6) e para o botão principal (`BottomBarButton`, salvar / começar conversa): a
+  faixa inteira é o botão, `accent` + texto 16/600 `onAccent`, 56 de altura acima do recuo,
+  pressionado `accentHover`, desativado `accent` misturado à folha (sólido) com o texto a 60%. Com a
+  ação secundária: as duas faixas lado a lado, a secundária `surface` + `fg` à esquerda.
 - **FAB** (novo chat): 56 redondo, `action` + ícone `onAction` 24, sombra leve, 16 px das bordas.
 
 ## 5. Componentes
@@ -181,20 +186,38 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
   aberto com argumentos e saída em bloco `control` raio 12 **sem borda** (mono 12.5/18, altura máx.
   220, rola). Só o passo que **pede algo** (aprovação, pergunta) tem moldura: fundo `warningSoft` 8% +
   anel `warning` 30%, raio 16.
-- **Trilho do agente** (= desktop, pedido do usuário 2026-12-06; `src/chat/rail.ts` +
-  `RailNode` em `MessageRow.tsx`): o **raciocínio** e as **chamadas de tool** são nós — bolinha de 7 na
-  coluna de 16 · passo —, ligados por uma linha de 1 `borderStrong`; respostas seguidas do turno que
-  terminam/começam num passo continuam a **mesma linha** (`railLinks` da lista → `rail` de cada
-  linha): 4 entre nós da mesma resposta, 16 entre respostas; no trilho o corpo aberto perde a linha
-  lateral própria (`InRail`). **Texto do agente**, notas e erros ficam fora do trilho, normais. Sem
-  hora à esquerda e, no trilho, sem chevron (bolinha + ícone; o pressionado indica que abre): **tocar no passo** mostra no fim as informações da resposta (modelo · tokens ·
-  custo · tempo · hora) e só **Copiar** (o passo) e **Apagar** (`StepFooter`). Bolinha: raciocínio
-  `faint` (pensando: `accentStrong`), rodando `accentStrong`, ok `success`, erro/negada `danger`,
-  pedindo algo `warning`.
-- **Hora sempre; informações e opções ao tocar**: a hora do texto (seus balões e as respostas do
-  agente) fica sempre à direita; **tocar na mensagem** mostra/esconde as informações (modelo · tokens ·
-  cache · custo · tempo) e Copiar — o celular não tem hover. Uma mensagem por vez. Pressionar longo
-  continua abrindo o menu de ações.
+- **Trilho do agente** (= desktop, pedido do usuário 2026-12-06; as regras são as do desktop,
+  vendoradas em `src/vendor/renderer/rail.ts`; `src/chat/rail.ts` faz o plano a partir das linhas da
+  lista — `railPlanOf` → `rail` de cada linha —, e o desenho fica em `RailItem`/`CallFoot` do
+  `MessageRow.tsx`). Cada resposta do agente é uma **chamada** ao modelo; as chamadas seguidas de um
+  turno formam um **trecho** (mensagem sua, cartão, erro ou chamada sem tools fecham o trecho).
+  - **Bolinha** de 7 **cheia** no raciocínio e nas tools; **toda chamada começa numa bolinha**: a que
+    começa com o texto (sem raciocínio) ganha uma **vazada** nele — inclusive a resposta final
+    (contorno 1,5 `faint`, miolo `bg`; centro a 24 do topo do bloco = o meio da 1ª linha). Só quando
+    o trecho tem alguma tool. O resto do texto e as notas sem bolinha. No celular o present_file é um
+    passo de tool comum (com bolinha).
+  - **Linha** de 1 `borderStrong` da primeira à última bolinha do trecho: o texto entre elas fica com
+    a linha ao lado; o resto da **resposta final**, depois da última bolinha, sem linha.
+  - **Faixa entre chamadas** (`call-gap`, 6 em cima e embaixo): as informações da chamada de cima
+    (modelo · tokens · cache · custo · tempo) e o Copiar aparecem ao **tocar na resposta**; a **hora
+    sempre** à direita; tracejada (traço 3 `borderStrong` — a cor da linha —, espaço 3) quando a linha passa por ali. A última
+    chamada do trecho tem o rodapé de sempre (`call-foot`). O passo aberto mostra só argumentos e
+    resultado (cada um com o próprio Copiar); as outras opções ficam no toque longo.
+  - **Coluna**: tudo na coluna do texto; a coluna do trilho (22) fica na margem esquerda das linhas da
+    lista (`row`: 22 à esquerda, 16 à direita), com a bolinha e a linha no centro dela. Centro da
+    bolinha a 18 do topo do bloco (o meio do cabeçalho de 36; no passo com moldura, 5 abaixo); 4 entre
+    blocos com bolinha; o 1º bloco do trecho, sem linha chegando, respira 6.
+  - **Cor da bolinha**: raciocínio `faint` (pensando: `accentStrong`), rodando `accentStrong`, ok
+    `success`, erro/negada `danger`, pedindo algo `warning`. À direita do cabeçalho da tool não há ✓/✗
+    nem estimativa de tokens — só o que está acontecendo ou pede algo (gerando, Smart-Approve,
+    executando, aguardando aprovação/resposta, negada, interrompida). Numa chamada aprovada, **tocar
+    na bolinha** (área de 22 × 28; anel `active` ao pressionar) abre/fecha os detalhes da aprovação no
+    corpo do passo — o passo registra a ação no bloco pelo contexto `RailDot`. Sem chevron no passo
+    (bolinha + ícone; o pressionado indica que abre); o corpo aberto perde a linha lateral própria.
+- **Hora sempre; informações e opções ao tocar**: a hora (seus balões, as faixas entre chamadas e as
+  respostas finais) fica sempre à direita; **tocar na resposta** mostra/esconde as informações (modelo ·
+  tokens · cache · custo · tempo) e Copiar — o celular não tem hover. Uma mensagem por vez. Pressionar
+  longo continua abrindo o menu de ações.
 - **Separador de dia** e **marcadores de sistema** (chamada, compactação): centralizados, 13
   `subtle`, pílula `hover` opcional, sem linhas laterais.
 - **Código**: nunca moldura dentro de moldura. Na folha: bloco `surface` raio 12 sem borda, cabeçalho
@@ -202,9 +225,13 @@ sincronizam; kv `ui.appearance`, lido de forma síncrona — a primeira tela já
   ponta a ponta um tom mais fundo, sem raio próprio. Inline: fundo `hover`, raio 4, sem borda.
 - **Tabela**: raio 12, cabeçalho `hover` 500 `muted`, linhas internas `border`; fora do balão anel
   `borderStrong`.
-- **Composer**: card `surface` raio 22, borda 1 `borderStrong`, margem 8 da folha; campo 16/22;
-  botões de 36 em pílula (`hover` + ícone `subtle`); **Enviar** = pílula 36 `action` + seta `onAction`;
-  desabilitado `hover` + `faint`. Fila e avisos acima do composer em cards `surface` raio 16.
+- **Composer**: faixa `surface` de ponta a ponta que desce até a borda da tela (§4 "Barra fixa
+  embaixo"), sem borda nem raio; campo 16/22; anexar, skills e microfone são só o ícone `subtle` (área
+  de 40, sem pílula; pressionado `active` + `fg`); **Enviar** = pílula 36 `action` + seta `onAction`;
+  desabilitado `hover` + `faint`. O ditado usa a mesma faixa. Fila e avisos ficam acima, na folha, em
+  cards `surface` raio 16. Questionário/retry no lugar do composer: a folha volta a ter 8 px + o recuo.
+- **Barra da chamada de voz** (`CallDock`, no lugar do composer): a mesma faixa `surface` de ponta a
+  ponta até a borda da tela, com padding 16 × 12; botões em pílula de 44 (`hover`; desligar `danger`).
 - **Pergunta do agente**: card `surface` raio 16 sem anel, título 16/600, opções como linhas (título
   16 + descrição 14 `subtle`) com rádio/caixa de 20, pressionado `hover`, marcada `accentSoft`.
 - **Aprovações**: moldura de aviso; as quatro decisões continuam visíveis: "Sim" primary, "Sim +

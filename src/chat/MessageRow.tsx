@@ -58,12 +58,21 @@ import {
   DayPill,
   InRail,
   MonoBlock,
+  RailDot,
+  type RailDotAction,
   MsgTime,
   StepBody,
   StepHead
 } from './ui'
-import { RAIL_KINDS, toolDotTone, type BlockKind, type DotTone, type RailLink } from './rail'
-import { prettyJson } from './toolSummary'
+import {
+  callLines,
+  SOLO_RAIL,
+  toolDotTone,
+  type BlockKind,
+  type BlockLine,
+  type CallRail,
+  type DotTone
+} from './rail'
 import { mentionSegments, openFileLineOf, type OpenFileLine } from './chatPaths'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 
@@ -557,31 +566,37 @@ function ErrorRow({ text }: { text: string }) {
 }
 
 // ---------------- trilho do agente ----------------
-// (= desktop, DESIGN.md §6 "Trilho"): raciocínio e tools são nós — bolinha · passo — ligados por
-// uma linha de 1 px; respostas seguidas do turno continuam a mesma linha (`RailLink` vindo da lista).
-// Texto, notas e erros ficam fora do trilho, normais; a hora do texto fica sempre à direita.
+// (= desktop, DESIGN.md §6 "Trilho"; regras em @vendor/renderer/rail): cada resposta é uma chamada ao
+// modelo. Raciocínio e tools são bolinhas; texto e notas ficam com a linha ao lado entre a primeira e
+// a última bolinha do trecho; a resposta final, sem linha — tudo na coluna do texto, com a coluna do
+// trilho na margem esquerda da linha da lista. Entre uma chamada e a seguinte, a faixa (tracejada
+// quando a linha passa) com as informações da chamada de cima (tocar na resposta mostra/esconde) e a
+// hora sempre à vista; a última chamada do trecho tem o rodapé de sempre.
 
-/** Centro da bolinha no nó: o meio do cabeçalho de 36 px (no passo com moldura, 5 px abaixo). */
+/** Coluna do trilho (a margem esquerda das linhas da lista). */
+const RAIL_W = 22
+/** Centro da bolinha no bloco: o meio do cabeçalho de 36 px (no passo com moldura, 5 px abaixo). */
 const DOT_Y = 18
+/** No texto (bolinha vazada): o meio da 1ª linha — 6 de respiro + a linha do Markdown. */
+const TEXT_DOT_Y = 24
+/** Traços da faixa tracejada (o que passa da altura dela fica cortado). */
+const DASHES = Array.from({ length: 24 }, (_, i) => i)
 
 type Item = { key: string; kind: BlockKind; el: ReactNode; tone?: DotTone; dotY?: number }
 
-function RailNode({
-  tone,
+/**
+ * Um bloco da chamada: bolinha e linha na coluna do trilho, à esquerda do conteúdo (vazada quando a
+ * chamada começa com o texto; o centro dela cai na 1ª linha — `TEXT_DOT_Y`).
+ */
+function RailItem({
+  line,
+  tone = 'faint',
   dotY = DOT_Y,
-  lineTop,
-  lineBottom,
-  gap,
   children
 }: {
-  tone: DotTone
+  line: BlockLine
+  tone?: DotTone
   dotY?: number
-  /** A linha começa no topo do nó (vem de cima) ou na bolinha. */
-  lineTop: boolean
-  /** A linha vai até o fim do nó (segue para baixo) ou para na bolinha. */
-  lineBottom: boolean
-  /** Espaço depois do nó (4 entre nós da mesma resposta, 16 entre respostas). */
-  gap: number
   children: ReactNode
 }) {
   const st = useStyles()
@@ -596,118 +611,104 @@ function RailNode({
           : tone === 'live'
             ? colors.accentStrong
             : colors.faint
-  const top = lineTop ? 0 : dotY
+  // o passo de dentro diz o que tocar na bolinha faz (tool aprovada: os detalhes da aprovação)
+  const [action, setAction] = useState<RailDotAction | null>(null)
+  const span = !line.dot
+    ? { top: 0, bottom: 0 }
+    : line.up && line.down
+      ? { top: 0, bottom: 0 }
+      : line.down
+        ? { top: dotY, bottom: 0 }
+        : { top: 0, height: dotY }
   return (
-    // o espaço depois do nó fica no corpo: a coluna da linha estica até o fim do nó (sem buraco)
-    <View style={st.railNode}>
-      <View style={st.railCol}>
-        {lineTop || lineBottom ? (
+    <View style={[st.ri, line.dot && st.riDot]}>
+      {line.up || line.down ? <View style={[st.railLine, span]} /> : null}
+      {line.dot ? (
+        action ? (
+          // área de toque na coluna do trilho, centrada na bolinha (anel `active` ao pressionar)
+          <Pressable
+            onPress={action.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={action.label}
+            testID="rail-dot-button"
+            style={[st.railDotHit, { top: dotY - 14 }]}
+          >
+            {({ pressed }) => (
+              <>
+                {pressed ? <View style={st.railDotRing} /> : null}
+                <View style={[st.railDot, { top: 10.5, backgroundColor: color }]} />
+              </>
+            )}
+          </Pressable>
+        ) : (
           <View
             style={[
-              st.railLine,
-              lineBottom ? { top, bottom: 0 } : { top, height: Math.max(0, dotY - top) }
+              st.railDot,
+              { top: dotY - 3.5 },
+              // a chamada que começa com o texto: vazada (contorno `faint`, miolo da folha)
+              line.hollow ? st.railDotHollow : { backgroundColor: color }
             ]}
           />
-        ) : null}
-        <View style={[st.railDot, { top: dotY - 3.5, backgroundColor: color }]} />
-      </View>
-      <View style={[st.railBody, { paddingBottom: gap }]}>{children}</View>
+        )
+      ) : null}
+      <RailDot.Provider value={setAction}>{children}</RailDot.Provider>
     </View>
   )
 }
 
-/** Agrupa os nós seguidos num trilho; o resto fica solto. `link`: ligação com as linhas vizinhas. */
-function renderBlocks(items: Item[], link: RailLink | undefined, st: { railSeg: object }) {
-  const out: ReactNode[] = []
-  let run: Item[] = []
-  const flush = (isLast: boolean) => {
-    if (!run.length) return
-    const isFirst = out.length === 0
-    const up = isFirst && !!link?.up
-    const down = isLast && !!link?.down
-    const nodes = run
-    out.push(
-      <View key={`rail-${nodes[0].key}`} style={up ? undefined : st.railSeg}>
-        <InRail.Provider value>
-          {nodes.map((it, i) => {
-            const first = i === 0
-            const last = i === nodes.length - 1
-            return (
-              <RailNode
-                key={it.key}
-                tone={it.tone ?? 'faint'}
-                dotY={it.dotY}
-                lineTop={!first || up}
-                lineBottom={!last || down}
-                gap={last && down ? 16 : 4}
-              >
-                {it.el}
-              </RailNode>
-            )
-          })}
-        </InRail.Provider>
+/** Os blocos de uma chamada no trilho (o passo de dentro sabe que está no trilho: sem chevron). */
+function renderItems(items: Item[], rail: CallRail) {
+  const { lines } = callLines(
+    items.map((it) => it.kind),
+    rail
+  )
+  // 1º bloco com bolinha e sem linha chegando: 6 em cima
+  return (
+    <InRail.Provider value>
+      <View style={lines[0]?.dot && !lines[0].up ? { paddingTop: 6 } : undefined}>
+        {items.map((it, i) => (
+          <RailItem key={it.key} line={lines[i]} tone={it.tone} dotY={it.dotY}>
+            {it.el}
+          </RailItem>
+        ))}
       </View>
-    )
-    run = []
-  }
-  for (const it of items) {
-    if (RAIL_KINDS.has(it.kind)) run.push(it)
-    else {
-      flush(false)
-      out.push(<View key={it.key}>{it.el}</View>)
-    }
-  }
-  flush(true)
-  return out
+    </InRail.Provider>
+  )
 }
 
 /**
- * Informações e opções de um passo de tool, no fim do passo aberto (no trilho não há hora à
- * esquerda): modelo · tokens · custo · tempo da resposta que fez a chamada, a hora e só Copiar
- * (o passo: nome, argumentos, resultado) e Apagar.
+ * Informações de uma chamada, no fim dela: `gap` = faixa entre ela e a próxima do trecho (tracejada
+ * quando a linha passa); senão o rodapé do fim. Tocar na resposta mostra/esconde as informações e o
+ * Copiar; a hora fica sempre à vista; o resto das opções, no toque longo.
  */
-function StepFooter({
-  msg,
-  call,
-  result
-}: {
-  msg: StoredMessage
-  call: { name: string; arguments: string }
-  result?: StoredMessage
-}) {
+function CallFoot({ msg, gap, dashed }: { msg: StoredMessage; gap: boolean; dashed: boolean }) {
   const st = useStyles()
-  const { colors } = useTheme()
-  const c = useRow()
-  const out =
-    result && result.message.role === 'tool' ? toolContentText(result.message.content) : ''
-  const copy = `${call.name}\n\nArgumentos:\n${prettyJson(call.arguments)}${out ? `\n\nResultado:\n${out}` : ''}`
-  const onDelete = c.live?.onDelete
+  const shown = useMetaShown(msg.id)
+  const content = msg.message.role === 'assistant' ? (msg.message.content ?? '') : ''
   return (
-    <View style={st.stepFoot} testID="step-footer">
-      <UsageFooter msg={msg} />
-      <MsgTime ts={msg.createdAt} />
-      <CopyButton text={copy} label="" compact testID="step-copy" />
-      {onDelete ? (
-        <Pressable
-          onPress={() => onDelete(msg)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Apagar mensagem"
-          testID="step-delete"
-          style={({ pressed }) => [st.stepAction, pressed && { backgroundColor: colors.hover }]}
-        >
-          <Ionicons name="trash-outline" size={14} color={colors.danger} />
-        </Pressable>
+    <View style={[st.ri, gap ? st.gap : st.foot]} testID={gap ? 'call-gap' : 'call-foot'}>
+      {dashed ? (
+        <View style={st.dashes} pointerEvents="none" testID="call-gap-dashed">
+          {DASHES.map((i) => (
+            <View key={i} style={st.dash} />
+          ))}
+        </View>
       ) : null}
+      <View style={st.assistantFoot}>
+        <Switcher msg={msg} />
+        {shown ? <UsageFooter msg={msg} /> : <View style={{ flex: 1 }} />}
+        {shown && content ? <CopyButton text={content} label="" compact /> : null}
+        <VoiceBadge msg={msg} role="assistant" />
+        <MsgTime ts={msg.createdAt} />
+      </View>
     </View>
   )
 }
 
-function AssistantMessage({ msg, link }: { msg: StoredMessage; link?: RailLink }) {
+function AssistantMessage({ msg, rail }: { msg: StoredMessage; rail?: CallRail }) {
   const st = useStyles()
   const { colors } = useTheme()
   const c = useRow()
-  const shown = useMetaShown(msg.id)
   if (msg.message.role !== 'assistant') return null
   const m = msg.message
   const content = m.content ?? ''
@@ -724,6 +725,7 @@ function AssistantMessage({ msg, link }: { msg: StoredMessage; link?: RailLink }
     items.push({
       key: 'text',
       kind: 'text',
+      dotY: TEXT_DOT_Y,
       el: (
         <View style={st.text}>
           {content ? (
@@ -793,60 +795,21 @@ function AssistantMessage({ msg, link }: { msg: StoredMessage; link?: RailLink }
           onOpenSession={c.onOpenSession}
           live={live}
           onSmartOverride={c.live?.onSmartOverride}
-          meta={shown}
-          footer={<StepFooter msg={msg} call={call} result={result} />}
         />
       )
     })
   }
   if (msg.meta.error)
     items.push({ key: 'error', kind: 'error', el: <ErrorRow text={msg.meta.error} /> })
-
-  // rodapé (hora sempre à direita; informações e Copiar ao tocar na mensagem): logo depois do
-  // texto — numa resposta só de passos ele não existe (as informações vão no passo aberto)
-  const footer = (
-    <View style={st.assistantFoot}>
-      <Switcher msg={msg} />
-      {shown ? <UsageFooter msg={msg} /> : <View style={{ flex: 1 }} />}
-      {shown && content ? <CopyButton text={content} label="" compact /> : null}
-      <VoiceBadge msg={msg} role="assistant" />
-      <MsgTime ts={msg.createdAt} />
-    </View>
+  const plan = rail ?? SOLO_RAIL
+  const { dashed } = callLines(
+    items.map((it) => it.kind),
+    plan
   )
-  let at = -1
-  items.forEach((it, i) => {
-    if (it.kind === 'text') at = i
-  })
-  const hasRail = items.some((it) => RAIL_KINDS.has(it.kind))
-  if (at >= 0)
-    items[at] = {
-      ...items[at],
-      el: (
-        <>
-          {items[at].el}
-          {footer}
-        </>
-      )
-    }
-  else if (!hasRail) items.push({ key: 'foot', kind: 'note', el: footer })
-  else if (c.siblings.get(msg.id)) {
-    // só passos: o ‹ i/n › no último nó
-    const last = items[items.length - 1]
-    items[items.length - 1] = {
-      ...last,
-      el: (
-        <>
-          {last.el}
-          <View style={st.railSwitch}>
-            <Switcher msg={msg} />
-          </View>
-        </>
-      )
-    }
-  }
   return (
-    <View style={hasRail ? undefined : st.assistant} testID="msg-assistant">
-      {renderBlocks(items, link, st)}
+    <View testID="msg-assistant">
+      {renderItems(items, plan)}
+      <CallFoot msg={msg} gap={plan.after === 'gap'} dashed={dashed} />
     </View>
   )
 }
@@ -1218,14 +1181,14 @@ export const DraftMessage = memo(function DraftMessage({
   draft,
   sessionId,
   clock,
-  link
+  rail
 }: {
   draft: StreamDraft
   sessionId: string
   /** Relógio do raciocínio (espelho): "Pensando… · N s", também com o bloco sem texto. */
   clock?: ReasoningClock
-  /** Ligação com o trilho das respostas gravadas logo acima. */
-  link?: RailLink
+  /** O lugar do rascunho no trilho (liga com as respostas gravadas logo acima). */
+  rail?: CallRail
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -1248,6 +1211,7 @@ export const DraftMessage = memo(function DraftMessage({
     items.push({
       key: 'text',
       kind: 'text',
+      dotY: TEXT_DOT_Y,
       el: (
         <View style={st.text}>
           {inCall ? (
@@ -1283,12 +1247,7 @@ export const DraftMessage = memo(function DraftMessage({
         </View>
       )
     })
-  const hasRail = items.some((it) => RAIL_KINDS.has(it.kind))
-  return (
-    <View style={hasRail ? undefined : st.assistant} testID="msg-draft">
-      {renderBlocks(items, link, st)}
-    </View>
-  )
+  return <View testID="msg-draft">{renderItems(items, rail ?? SOLO_RAIL)}</View>
 })
 
 function SendingRow({ text, files }: { text: string; files: number }) {
@@ -1311,7 +1270,7 @@ function SendingRow({ text, files }: { text: string; files: number }) {
   )
 }
 
-function MessageBody({ msg, old, link }: { msg: StoredMessage; old: boolean; link?: RailLink }) {
+function MessageBody({ msg, old, rail }: { msg: StoredMessage; old: boolean; rail?: CallRail }) {
   const c = useRow()
   const role = msg.message.role
   const kind = msg.meta.kind
@@ -1331,7 +1290,7 @@ function MessageBody({ msg, old, link }: { msg: StoredMessage; old: boolean; lin
     return <SyntheticMessage msg={msg} />
   }
   if (role === 'user') return <UserMessage msg={msg} />
-  if (role === 'assistant') return <AssistantMessage msg={msg} link={link} />
+  if (role === 'assistant') return <AssistantMessage msg={msg} rail={rail} />
   if (role === 'tool') {
     if (c.results.get(msg.message.tool_call_id) === msg) return null
     return <OrphanTool msg={msg} />
@@ -1347,8 +1306,8 @@ export const MessageRow = memo(function MessageRow({
 }: {
   row: Row
   onToggleOld: () => void
-  /** Ligação do trilho do agente com as linhas vizinhas (`railLinks` da lista). */
-  rail?: RailLink
+  /** O lugar da resposta no trilho do agente (`railPlanOf` da lista). */
+  rail?: CallRail
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -1356,7 +1315,7 @@ export const MessageRow = memo(function MessageRow({
   if (row.kind === 'draft')
     return (
       <View style={st.row}>
-        <DraftMessage draft={row.draft} sessionId={row.sessionId} clock={row.clock} link={rail} />
+        <DraftMessage draft={row.draft} sessionId={row.sessionId} clock={row.clock} rail={rail} />
       </View>
     )
   if (row.kind === 'sending')
@@ -1389,7 +1348,7 @@ export const MessageRow = memo(function MessageRow({
           <BranchSwitcher info={info} onSelect={c.onSelectBranch} local={c.localOverride} />
         </View>
       ) : null}
-      <MessageBody msg={msg} old={row.old} link={rail} />
+      <MessageBody msg={msg} old={row.old} rail={rail} />
     </>
   )
   // tocar mostra/esconde os metadados desta mensagem; o toque longo abre as ações
@@ -1418,7 +1377,8 @@ export const MessageRow = memo(function MessageRow({
 })
 
 const useStyles = makeStyles((c) => ({
-  row: { paddingHorizontal: 16 },
+  // à esquerda, a coluna do trilho do agente (RAIL_W) fica na margem; à direita, 16
+  row: { paddingLeft: RAIL_W, paddingRight: 16 },
   rowPressed: { backgroundColor: c.hover },
   old: { opacity: 0.55 },
   italic: { fontStyle: 'italic' },
@@ -1464,30 +1424,48 @@ const useStyles = makeStyles((c) => ({
   mentionOnBubble: { color: c.onBubble, backgroundColor: alpha(c.onBubble, 14) },
   queued: { color: c.subtle, fontSize: 12 },
   // ---- assistente
-  assistant: { paddingBottom: 4 },
   text: { paddingTop: 6 },
-  // ---- trilho (raciocínio e tools): coluna de 16 com a linha e a bolinha; corpo com 8 de recuo
-  railSeg: { paddingTop: 6 },
-  railNode: { flexDirection: 'row' },
-  railCol: { width: 16 },
-  railLine: { position: 'absolute', left: 7.5, width: 1, backgroundColor: c.borderStrong },
-  railDot: { position: 'absolute', left: 4.5, width: 7, height: 7, borderRadius: 4 },
-  railBody: { flex: 1, minWidth: 0, paddingLeft: 8 },
-  railSwitch: { flexDirection: 'row', paddingTop: 2 },
-  stepFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 28,
-    marginTop: 2
+  // ---- trilho: cada bloco na coluna do texto, com a coluna do trilho (RAIL_W) pendurada na margem
+  // esquerda da linha — bolinha 7 e linha 1 centradas nela
+  ri: { marginLeft: -RAIL_W, paddingLeft: RAIL_W },
+  riDot: { paddingBottom: 4 },
+  railLine: {
+    position: 'absolute',
+    left: (RAIL_W - 1) / 2,
+    width: 1,
+    backgroundColor: c.borderStrong
   },
-  stepAction: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center'
+  railDot: {
+    position: 'absolute',
+    left: (RAIL_W - 7) / 2,
+    width: 7,
+    height: 7,
+    borderRadius: 4
   },
+  railDotHollow: { borderWidth: 1.5, borderColor: c.faint, backgroundColor: c.bg },
+  railDotHit: { position: 'absolute', left: 0, width: RAIL_W, height: 28 },
+  railDotRing: {
+    position: 'absolute',
+    left: (RAIL_W - 16) / 2,
+    top: 6,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: c.active
+  },
+  // faixa entre chamadas (6 em cima e embaixo) e rodapé do fim do trecho
+  gap: { paddingVertical: 6 },
+  foot: { paddingBottom: 4 },
+  dashes: {
+    position: 'absolute',
+    left: (RAIL_W - 1) / 2,
+    top: 0,
+    bottom: 0,
+    width: 1,
+    overflow: 'hidden'
+  },
+  // a mesma cor da linha (pedido do usuário 2026-12-06); traço 3, espaço 3
+  dash: { width: 1, height: 3, marginBottom: 3, backgroundColor: c.borderStrong },
   assistantFoot: {
     flexDirection: 'row',
     alignItems: 'center',

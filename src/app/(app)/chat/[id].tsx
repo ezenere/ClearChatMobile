@@ -23,7 +23,7 @@ import { CompactSheet } from '@/chat/local/CompactSheet'
 import { DivergencePanel } from '@/chat/local/DivergencePanel'
 import { MemorySheet } from '@/chat/local/MemorySheet'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
-import { railLinks } from '@/chat/rail'
+import { railPlanOf } from '@/chat/rail'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -317,8 +317,9 @@ export default function ChatScreen() {
     return out
   }, [view, sending, draft, clock, sid])
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
-  // trilho do agente: como cada linha se liga às vizinhas (a linha segue entre respostas do turno)
-  const links = useMemo(() => railLinks(rows), [rows])
+  // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a linha segue para baixo)
+  const pendingCall = busy && !draft
+  const links = useMemo(() => railPlanOf(rows, pendingCall), [rows, pendingCall])
   const listExtra = useMemo(
     () => ({ ctx, theme: theme.version, links }),
     [ctx, theme.version, links]
@@ -427,6 +428,8 @@ export default function ChatScreen() {
   )
   const question = live?.questions[0] ?? null
   const retry = live?.retries.find((r) => r.sessionId === sid) ?? live?.retries[0] ?? null
+  // o pé da tela é o composer ou a barra da chamada (faixa até a borda — cobre o recuo inferior)
+  const edgeBar = callHere || ((active || mode === 'offline') && !(active && (question || retry)))
   const runningTool = Object.entries(live?.tools[sid] ?? {}).find(([, r]) => r.running)
   const toolName = runningTool
     ? (view?.path
@@ -817,11 +820,25 @@ export default function ChatScreen() {
                 onOpenSession={onOpenSession}
               />
             ) : null}
+            {loaded.broken ? (
+              <Text style={st.broken}>
+                {loaded.broken}{' '}
+                {loaded.broken === 1
+                  ? 'registro não pôde ser decifrado'
+                  : 'registros não puderam ser decifrados'}{' '}
+                e não aparece{loaded.broken === 1 ? '' : 'm'}.
+              </Text>
+            ) : null}
             {/* o composer fica sempre na mesma posição (o rascunho e os anexos sobrevivem a uma
-              queda da conexão — ex.: voltar do seletor de fotos — e ao questionário/retry) */}
-            {callHere ? <CallDock /> : null}
+              queda da conexão — ex.: voltar do seletor de fotos — e ao questionário/retry); ele e
+              a barra da chamada vão de ponta a ponta e descem até a borda da tela */}
+            {callHere ? (
+              <View style={st.edge}>
+                <CallDock />
+              </View>
+            ) : null}
             {(active || mode === 'offline') && !callHere ? (
-              <View style={active && (question || retry) ? st.hidden : undefined}>
+              <View style={active && (question || retry) ? st.hidden : st.edge}>
                 <RemoteComposer
                   busy={active && busy}
                   statusText={active ? statusText : 'Reconectando…'}
@@ -853,18 +870,9 @@ export default function ChatScreen() {
                 />
               </View>
             ) : null}
-            {loaded.broken ? (
-              <Text style={st.broken}>
-                {loaded.broken}{' '}
-                {loaded.broken === 1
-                  ? 'registro não pôde ser decifrado'
-                  : 'registros não puderam ser decifrados'}{' '}
-                e não aparece{loaded.broken === 1 ? '' : 'm'}.
-              </Text>
-            ) : null}
           </View>
-          {/* 8 px entre o composer e a borda da folha, acima do recuo inferior (DESIGN §6) */}
-          <BottomInset extra={spacing.sm} />
+          {/* sem o composer embaixo (questionário/retry/sem conexão): 8 px + o recuo inferior */}
+          {edgeBar ? null : <BottomInset extra={spacing.sm} />}
         </KeyboardAvoidingView>
       </View>
       <ConfirmDialog
@@ -1360,6 +1368,8 @@ const useStyles = makeStyles((c) => ({
   },
   // pilha acima do composer + o composer, na própria folha (sem faixa nem borda)
   footer: { paddingHorizontal: spacing.sm, paddingTop: spacing.xs, gap: spacing.sm },
+  // composer / barra da chamada: de ponta a ponta (sai do recuo de 8 do pé)
+  edge: { marginHorizontal: -spacing.sm },
   footRow: {
     flexDirection: 'row',
     alignItems: 'center',

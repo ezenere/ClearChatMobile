@@ -21,7 +21,7 @@ import { describeError } from '@/account/errors'
 import { toolLabel } from '@/agent/toolLabels'
 import { ChatAvatar, RenameDialog } from '@/chat/ChatBits'
 import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/MessageRow'
-import { railLinks } from '@/chat/rail'
+import { railPlanOf } from '@/chat/rail'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -296,8 +296,9 @@ export default function LiveChatScreen() {
     return out
   }, [view, sending, draft, clock, sid])
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
-  // (como cada linha se liga às vizinhas: a linha segue entre as respostas do turno)
-  const links = useMemo(() => railLinks(rows), [rows])
+  // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a linha segue para baixo)
+  const pendingCall = busy && !draft
+  const links = useMemo(() => railPlanOf(rows, pendingCall), [rows, pendingCall])
   const listExtra = useMemo(
     () => ({ ctx, theme: theme.version, links }),
     [ctx, theme.version, links]
@@ -770,7 +771,15 @@ export default function LiveChatScreen() {
                   onOpenSession={onOpenSession}
                 />
               ) : null}
-              <View style={active && (question || retry) ? st.hidden : undefined}>
+              {loaded.broken ? (
+                <Text style={st.broken}>
+                  {loaded.broken === 1
+                    ? '1 item do histórico não veio do host e não aparece.'
+                    : `${loaded.broken} itens do histórico não vieram do host e não aparecem.`}
+                </Text>
+              ) : null}
+              {/* o composer vai de ponta a ponta e desce até a borda da tela */}
+              <View style={active && (question || retry) ? st.hidden : st.edge}>
                 <RemoteComposer
                   busy={active && busy}
                   statusText={active ? statusText : 'Reconectando…'}
@@ -793,16 +802,9 @@ export default function LiveChatScreen() {
                   files={hostFilesOn ? hostFiles : null}
                 />
               </View>
-              {loaded.broken ? (
-                <Text style={st.broken}>
-                  {loaded.broken === 1
-                    ? '1 item do histórico não veio do host e não aparece.'
-                    : `${loaded.broken} itens do histórico não vieram do host e não aparecem.`}
-                </Text>
-              ) : null}
             </View>
-            {/* 8 px entre o composer e a borda da folha, acima do recuo inferior (DESIGN §6) */}
-            <BottomInset extra={spacing.sm} />
+            {/* sem o composer embaixo (questionário/retry): 8 px + o recuo inferior */}
+            {active && (question || retry) ? <BottomInset extra={spacing.sm} /> : null}
           </KeyboardAvoidingView>
         </View>
         <MessageActionsSheet
@@ -1078,6 +1080,8 @@ const useStyles = makeStyles((c) => ({
   },
   // pilha acima do composer + o composer, na própria folha (sem faixa nem borda)
   footer: { paddingHorizontal: spacing.sm, paddingTop: spacing.xs, gap: spacing.sm },
+  // composer: de ponta a ponta (sai do recuo de 8 do pé)
+  edge: { marginHorizontal: -spacing.sm },
   footRow: {
     flexDirection: 'row',
     alignItems: 'center',
