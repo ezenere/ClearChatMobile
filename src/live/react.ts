@@ -5,7 +5,7 @@ import { effectiveConfigOf } from '@/data/inherit'
 import { store } from '@/data/native'
 import type { LoadedChat } from '@/data/store'
 import { useSettingsVersion } from '@/settings/react'
-import type { HistoryPhase } from './history'
+import type { HistoryPhase, SessionLoad } from './history'
 import type { LiveEntry, LiveGroup } from './list'
 import { live } from './native'
 import type { LiveNotice } from './service'
@@ -34,7 +34,14 @@ export interface LiveChatView {
   error: string | null
   loaded: LoadedChat | null
   progress: number
+  /**
+   * Sessões já mostradas: completas ou não (mensagens mais novas primeiro, 1.22.0 — §23.5 passo 2)
+   * e o erro das anteriores em segundo plano.
+   */
+  sessions: ReadonlyMap<string, SessionLoad>
 }
+
+const NO_SESSIONS: ReadonlyMap<string, SessionLoad> = new Map()
 
 /**
  * Chat ao vivo aberto na tela: inscrição no stream + histórico enquanto montado. O host manda o
@@ -65,7 +72,8 @@ export function useLiveChat(chatId: string): LiveChatView {
             }
           }
         : null,
-      progress: h?.progress ?? 0
+      progress: h?.progress ?? 0,
+      sessions: h ? h.sessionLoads() : NO_SESSIONS
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `v`/`sv` são os gatilhos de releitura
   }, [chatId, v, sv])

@@ -5,6 +5,9 @@
 // Troca de modelo/provedor (protocolo 1.21.0, §4.3.8 — `modelSwitchIds`): a linha da 1ª resposta do
 // par novo leva `modelSwitch` e desenha o separador "⇄ Agora: …" DENTRO dela (como a pílula do dia):
 // nenhuma linha nova, então a janela de mensagens e as âncoras da rolagem não mudam.
+// Histórico parcial (protocolo 1.22.0, §23.5 passo 2 / §7.3): com a sessão ainda chegando (das mais
+// novas para as mais antigas), `partial` aplica `partialTree` antes do `branchView` (mãe que não chegou
+// = raiz) e não há seletor ‹ i/n › (`siblings` vazio) — as ações de versão esperam a sessão completa.
 import { selectionToReach, selEquals, type BranchSel, type SiblingInfo } from '@shared/branches'
 import { isDisplayOnly, latestBoundaryIndex } from '@shared/context'
 import { modelSwitchIds } from '@shared/models'
@@ -15,6 +18,7 @@ import { dayStarts } from '@vendor/renderer/dates'
 import type { ReasoningClock } from '@vendor/renderer/reasoning'
 import { isExtractionMessage } from '@vendor/renderer/memory'
 import type { LoadedChat } from '@/data/store'
+import { partialTree } from './partialTree'
 
 export type RowType =
   | 'user'
@@ -78,7 +82,13 @@ export interface SessionView {
    * divisor): a janela de mensagens desloca os índices quando isso muda (`@vendor/renderer/messageWindow`).
    */
   hiddenRows: number
+  /** Sessão ainda incompleta (histórico parcial): sem seletor nem ações de versão. */
+  partial: boolean
 }
+
+/** Dica das ações de versão numa sessão incompleta (§23.5 passo 2, §7.3). */
+export const PARTIAL_VERSION_NOTE =
+  'Ainda carregando as mensagens anteriores — as versões ficam disponíveis quando terminar.'
 
 /** Seleção escolhida só na tela; cai quando a sincronizada muda (§4.3.7, "só na tela"). */
 export interface LocalSel {
@@ -105,6 +115,8 @@ export function rowType(m: StoredMessage, depth: number): RowType {
   if (role === 'user' && m.meta.kind === 'subagent-callback') return 'card'
   // agendamento (1.15.0): disparo / aviso de cancelamento (o celular não executa, só mostra)
   if (role === 'user' && m.meta.kind === 'schedule') return 'card'
+  // comando em segundo plano terminado (1.24.0): card com o comando, o código e a saída
+  if (role === 'user' && m.meta.kind === 'shell-done') return 'card'
   if (role === 'assistant') return 'assistant'
   if (m.meta.synthetic && role !== 'user') return 'synthetic'
   if (role === 'user') return m.meta.synthetic && !isUserish(m, depth) ? 'synthetic' : 'user'
@@ -141,14 +153,21 @@ export function buildSessionView(
   loaded: LoadedChat,
   session: Session,
   local: LocalSel | null,
-  showOld: boolean
+  showOld: boolean,
+  partial = false
 ): SessionView {
-  const all = loaded.messages.get(session.id) ?? []
+  const raw = loaded.messages.get(session.id) ?? []
+  const all = partial ? partialTree(raw) : raw
   const base = session.branchSel ?? {}
+  // incompleta: a versão escolhida só na tela não vale (sem seletor)
   const override =
-    local && local.sessionId === session.id && selEquals(local.base, base) ? local.sel : null
+    !partial && local && local.sessionId === session.id && selEquals(local.base, base)
+      ? local.sel
+      : null
   const sel = override ?? base
-  const { path, siblings } = branchView(all, sel)
+  const bv = branchView(all, sel)
+  const path = bv.path
+  const siblings = partial ? new Map<string, SiblingInfo>() : bv.siblings
 
   const results = new Map<string, StoredMessage>()
   const known = new Set<string>()
@@ -211,7 +230,8 @@ export function buildSessionView(
     childByToolCall,
     sel,
     localOverride: !!override && !selEquals(override, base),
-    hiddenRows: showOld ? 0 : oldRows
+    hiddenRows: showOld ? 0 : oldRows,
+    partial
   }
 }
 

@@ -58,6 +58,13 @@ export interface DevHostOptions {
   chunk?: number
   /** Itens por página do `history.list` (padrão 200). */
   pageMax?: number
+  /**
+   * Host < 1.22.0: ignora `order: 'desc'` (responde na ordem da sessão, sem repetir `order`). Mutável
+   * (o dev liga/desliga).
+   */
+  legacyOrder?: boolean
+  /** Atraso de cada resposta do `history.list` (ms) — imita a ida e volta pelo servidor. */
+  listDelayMs?: number
 }
 
 interface Rec {
@@ -226,6 +233,37 @@ export class DevLiveHost {
       createdAt: this.now() + c.seq,
       parentId
     })
+    return id
+  }
+
+  /**
+   * Conversa longa (para medir a abertura): `pairs` perguntas e respostas na sessão principal, com
+   * texto variado (parágrafos, listas, código) — o histórico inicial, sem mudanças no epoch.
+   */
+  addLongChat(title: string, pairs: number): string {
+    const id = this.createChat({ title })
+    const c = this.chats.get(id)!
+    const sid = `${id}-main`
+    let parent: string | null = null
+    for (let i = 1; i <= pairs; i++) {
+      parent = this.addMessage(
+        c,
+        sid,
+        'user',
+        `Pergunta ${i}: como fica o passo ${i} do plano?`,
+        parent
+      )
+      const body =
+        i % 5 === 0
+          ? `Resposta ${i}.\n\n\`\`\`ts\nconst passo = ${i}\nconsole.log(passo * 2)\n\`\`\`\n\nFeito.`
+          : i % 3 === 0
+            ? `Resposta ${i}:\n\n- primeiro item do passo ${i}\n- segundo item\n- terceiro item com um texto um pouco mais comprido para quebrar a linha no celular`
+            : `Resposta ${i}. ${'Um parágrafo de texto corrido para ocupar a tela. '.repeat(1 + (i % 4))}`
+      parent = this.addMessage(c, sid, 'assistant', body, parent)
+    }
+    c.lseq = 0
+    c.changes.clear()
+    for (const r of c.items.values()) c.changes.set(k(r.type, r.id), 0)
     return id
   }
 
@@ -401,6 +439,7 @@ export class DevLiveHost {
     const base = { status: 'accepted', epoch: c.epoch, lseq: c.lseq }
     switch (kind) {
       case 'history.list':
+        if (this.o.listDelayMs) await new Promise<void>((r) => this.later(r, this.o.listDelayMs!))
         return reply({ ...base, ...this.list(c, p) })
       case 'history.changes': {
         const since = Number(p.since)
@@ -518,18 +557,42 @@ export class DevLiveHost {
 
   private list(c: HostChat, p: Record<string, unknown>): Record<string, unknown> {
     const type = p.type as LiveItemType
-    const limit = Math.min(Number(p.limit) || 200, this.o.pageMax ?? 200)
+    const limit = Math.max(1, Math.min(Number(p.limit) || 200, this.o.pageMax ?? 200))
     let rows = [...c.items.values()].filter((r) => r.type === type && r.data)
     if (type === 'chat') rows = rows.filter((r) => r.id === c.id)
     if (type === 'message') rows = rows.filter((r) => r.data!.sessionId === p.sessionId)
+    const bySeq = (a: { seq: number; id: string }, b: { seq: number; id: string }) =>
+      a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    const key = (r: Rec) => ({ seq: Number(r.data!.seq), id: r.id })
     rows.sort((a, b) =>
       type === 'message'
-        ? Number(a.data!.seq) - Number(b.data!.seq) || a.id.localeCompare(b.id)
+        ? bySeq(key(a), key(b))
         : Number(a.data!.createdAt) - Number(b.data!.createdAt) || a.id.localeCompare(b.id)
     )
-    const after = typeof p.after === 'string' ? Number(p.after.slice(2)) : 0
-    const page = rows.slice(after, after + limit)
     const max = this.o.inlineMax ?? 256 * 1024
+    const cursor = typeof p.after === 'string' ? p.after : null
+    // 1.22.0: mensagens das mais novas para as mais antigas, cursor `d:<seq>:<id>` (a última
+    // devolvida: a próxima página é o que vem ANTES dela em (seq, id) — nada pula se algo mudar)
+    const desc = p.order === 'desc' && type === 'message' && !this.o.legacyOrder
+    const invalid = { status: 'rejected', error: 'Cursor de outra ordem.', code: 'invalid' }
+    if (desc) {
+      if (cursor !== null && !cursor.startsWith('d:')) return invalid
+      let from = rows.length
+      if (cursor) {
+        const m = /^d:(-?\d+):(.+)$/.exec(cursor)
+        if (!m) return invalid
+        const at = { seq: Number(m[1]), id: m[2] }
+        from = rows.findIndex((r) => bySeq(key(r), at) >= 0)
+        if (from < 0) from = rows.length
+      }
+      const page = rows.slice(Math.max(0, from - limit), from).reverse()
+      const last = page[page.length - 1]
+      const next = last && from - page.length > 0 ? `d:${key(last).seq}:${last.id}` : null
+      return { items: page.map((r) => this.liveItem(c, r, max)), next, order: 'desc' }
+    }
+    if (cursor?.startsWith('d:')) return invalid
+    const after = cursor ? Number(cursor.slice(2)) : 0
+    const page = rows.slice(after, after + limit)
     const next = after + page.length < rows.length ? `p:${after + page.length}` : null
     return { items: page.map((r) => this.liveItem(c, r, max)), next }
   }

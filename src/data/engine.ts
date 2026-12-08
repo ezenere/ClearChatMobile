@@ -2,6 +2,17 @@
 // incremental dos `sync.changes` do WebSocket, resync completo (410), estados de host e o primitivo de
 // escrita LWW (§7.4–7.5) com retentativa em conflito e "exclusão vence". Sem React Native: rede,
 // chaves e banco entram por dependências (os testes usam um servidor falso e o node:sqlite).
+//
+// Mais novas primeiro (protocolo 1.22.0, §7.3): o feed vem em ordem de `seq`, então num cache vazio as
+// mensagens de um chat chegariam das mais antigas para as mais novas. No 1º sync, antes do feed, vêm
+// os registros `chat` (a lista aparece já) e o FIM dos chats mais recentes; durante ele, o fim do chat
+// aberto na tela (`openChat`) — `GET /records … order=desc`, aplicados com as mesmas regras do pull
+// (revisão, outbox, §9.2, só neste aparelho). O CURSOR NÃO MUDA: o feed entrega os mesmos registros
+// depois (mesma revisão → só o `seq`, sem decifrar de novo). Até o feed alcançar o `head` anotado o
+// chat fica "incompleto" (marca local `partial:<chat>`, sobrevive a um reinício): a tela mostra o
+// histórico parcial e o aparelho não o hospeda. Servidor < 1.22.0 responde sem `order`: a busca é
+// abandonada (nada aplicado) e fica só o feed, como antes. O pull segura a fila do banco só página a
+// página (não o pull inteiro): a busca do chat aberto entra entre duas páginas.
 import { SyncApiError, SyncNetworkError } from '@vendor/desktop/sync/http'
 import { openRecord, sealRecord, type Subkeys, UnsupportedEnvelopeError } from '@/crypto'
 import { UserError } from '@/account/errors'
@@ -100,6 +111,10 @@ const PAGE = 500
 const RESYNC_PAGE = 1000
 const FETCH_BATCH = 500
 const YIELD_MS = 12
+/** Mensagens do fim de um chat buscadas à parte (§7.3 "Mais novas primeiro"). */
+export const TAIL_LIMIT = 100
+/** Chats mais recentes cujo fim vem antes do feed no 1º sync. */
+export const RECENT_TAILS = 5
 
 const key = (type: string, id: string): string => `${type}\u0000${id}`
 
@@ -126,6 +141,14 @@ export class SyncEngine {
   private statesLoaded = false
   private status: SyncStatus
   private hooks: EngineHooks = {}
+  /** Servidor < 1.22.0 (respondeu sem `order`): sem busca do fim nesta execução. */
+  private descOff = false
+  /** Buscas do fim em voo (o chat já conta como incompleto). */
+  private tails = new Map<string, Promise<boolean>>()
+  /** Chats cujo fim já veio nesta execução. */
+  private tailDone = new Set<string>()
+  /** A preparação do 1º sync (registros `chat` + fim dos recentes) já rodou nesta execução. */
+  private headStarted = false
 
   constructor(deps: EngineDeps) {
     this.d = deps
@@ -238,6 +261,7 @@ export class SyncEngine {
     this.running = true
     this.gen++
     this.statesLoaded = false
+    this.headStarted = false
     if (this.d.store.refreshDirtyChats().length) this.emit({ kind: 'data', chats: [], list: true })
     this.setStatus({ phase: 'idle', error: null })
     void this.sync()
@@ -259,6 +283,9 @@ export class SyncEngine {
   /** Apaga o cache (logout, revogação, chaves redefinidas, outra conta). */
   async wipe(): Promise<void> {
     await this.exclusive(async () => this.d.store.wipe())
+    this.tailDone.clear()
+    this.headStarted = false
+    this.descOff = false
     this.setStatus({ initial: true, lastSyncAt: null, progress: null, error: null })
     this.emit({ kind: 'data', chats: [], list: true, all: true })
   }
@@ -313,6 +340,7 @@ export class SyncEngine {
         if (!contiguous) throw new Error('gap')
         await this.applyPage(fresh)
         this.d.store.setCursor(fresh[fresh.length - 1].seq)
+        this.settlePartials()
       })
     } catch {
       void this.sync()
@@ -335,9 +363,21 @@ export class SyncEngine {
       try {
         do {
           this.again = false
-          await this.exclusive(() => this.pullAll())
+          // 1º sync: a lista e o fim dos chats recentes antes do feed (§7.3)
+          if (this.status.initial && !this.headStarted) {
+            this.headStarted = true
+            try {
+              await this.firstSyncHead()
+            } catch (e) {
+              // sem conexão: a próxima tentativa refaz a preparação
+              this.headStarted = false
+              throw e
+            }
+          }
+          await this.pullAll()
           if (!this.statesLoaded) await this.loadChatStates().catch(() => undefined)
         } while (this.again && this.running)
+        this.settlePartials()
         if (!this.running) return
         // herança ao vivo (1.10.0, §4.3.6): chats antigos migram depois de um pull completo
         this.caughtUp()
@@ -358,8 +398,17 @@ export class SyncEngine {
     return this.syncing
   }
 
+  /**
+   * O feed do cursor até o head. A fila do banco é segurada por PÁGINA (aplicar + cursor numa
+   * transação), não pelo pull inteiro: entre duas páginas entram a busca do fim do chat aberto e a
+   * gravação local de um push aceito — as duas pelas regras de revisão, que não dependem da ordem
+   * (revisão menor é ignorada; igual só atualiza o `seq`). Os `sync.changes` ao vivo continuam
+   * esperando o fim do pull (`again`). Cursor que andou por fora (o cache foi apagado) ou
+   * `stop()`: o pull para.
+   */
   private async pullAll(): Promise<void> {
     const start = this.d.store.cursor
+    const gen = this.gen
     for (let guard = 0; guard < 1_000_000 && this.running; guard++) {
       const since = this.d.store.cursor
       let page: PullPage
@@ -369,15 +418,21 @@ export class SyncEngine {
         )
       } catch (e) {
         if (e instanceof SyncApiError && e.code === 'cursor_expired') {
-          await this.fullResync()
+          await this.exclusive(() => this.fullResync())
           return
         }
         throw e
       }
-      if (!this.running) return
-      await this.applyPage(page.changes ?? [])
+      if (!this.running || gen !== this.gen) return
       const next = Math.max(since, page.next ?? page.head ?? since)
-      this.d.store.setCursor(next)
+      const applied = await this.exclusive(async () => {
+        if (!this.running || gen !== this.gen || this.d.store.cursor !== since) return false
+        await this.applyPage(page.changes ?? [])
+        this.d.store.setCursor(next)
+        this.settlePartials()
+        return true
+      })
+      if (!applied) return
       if (page.has_more && page.head > start)
         this.setStatus({ progress: Math.min(0.99, (next - start) / (page.head - start)) })
       if (!page.has_more) break
@@ -420,9 +475,148 @@ export class SyncEngine {
     })
     this.d.store.refreshDirtyChats()
     this.d.store.setCursor(head)
+    this.settlePartials()
     this.statesLoaded = false
     // o que sumiu pode incluir provedores/personas/memórias: as Configurações recarregam
     this.emit({ kind: 'data', chats: gone, list: true, settings: true })
+  }
+
+  // ---------------- mais novas primeiro (1.22.0, §7.3) ----------------
+
+  /** A busca do fim deste chat está em voo (a tela ainda não fixa a janela). */
+  tailPending(chatId: string): boolean {
+    return this.tails.has(chatId)
+  }
+
+  /** Chat incompleto: o fim veio (ou está vindo) à parte e o feed ainda não alcançou o head anotado. */
+  isIncomplete(chatId: string): boolean {
+    return this.tails.has(chatId) || this.d.store.isPartial(chatId)
+  }
+
+  /**
+   * Chat aberto na tela: no 1º sync (o pull ainda não passou por tudo), busca o fim dele à parte, sem
+   * esperar o pull. Síncrono até a busca contar (`isIncomplete`): a tela já abre com o histórico
+   * parcial.
+   */
+  openChat(chatId: string): void {
+    if (!this.running || !this.status.initial || !this.syncing || this.descOff) return
+    if (this.tailDone.has(chatId) || this.tails.has(chatId)) return
+    if (this.d.store.isLocalOnly(chatId) || !this.d.store.getPlain('chat', chatId)) return
+    void this.fetchTail(chatId)
+  }
+
+  private emitChats(chats: string[]): void {
+    if (chats.length) this.emit({ kind: 'data', chats, list: false })
+  }
+
+  /** O cursor andou: chats cujo head anotado foi alcançado deixam de ser incompletos. */
+  private settlePartials(): void {
+    this.emitChats(this.d.store.settlePartials(this.d.store.cursor))
+  }
+
+  /**
+   * O fim de um chat: `type=message … order=desc` (uma página de `TAIL_LIMIT`) e as sessões dele
+   * (todas as páginas), aplicados juntos pelas regras do pull; marca "incompleto" com o head da
+   * resposta. Sem `order` na resposta (servidor < 1.22.0): nada aplicado, nada marcado e nenhuma
+   * outra busca nesta execução. Falha: nada aplicado (o feed traz tudo, como antes). true = aplicou.
+   */
+  private fetchTail(chatId: string): Promise<boolean> {
+    const cur = this.tails.get(chatId)
+    if (cur) return cur
+    const gen = this.gen
+    const store = this.d.store
+    const scope = encodeURIComponent(chatId)
+    const p = (async (): Promise<boolean> => {
+      try {
+        const m = await this.d.http.get<RecordsPage>(
+          `/api/v1/records?type=message&scope=${scope}&order=desc&limit=${TAIL_LIMIT}&payload=1`
+        )
+        if (!this.running || gen !== this.gen) return false
+        if (m.order !== 'desc') {
+          this.descOff = true
+          this.log('servidor sem GET /records order=desc (< 1.22.0): só o feed')
+          return false
+        }
+        const sessions: Change[] = []
+        let after = 0
+        for (let guard = 0; guard < 10_000; guard++) {
+          const r = await this.d.http.get<RecordsPage>(
+            `/api/v1/records?type=session&scope=${scope}&after=${after}&limit=${RESYNC_PAGE}&payload=1`
+          )
+          const list = r.records ?? []
+          sessions.push(...list)
+          if (!r.has_more || !list.length) break
+          after = r.next ?? list[list.length - 1].seq
+        }
+        if (!this.running || gen !== this.gen) return false
+        const applied = await this.exclusive(async () => {
+          if (!this.running || gen !== this.gen) return false
+          // a marca antes dos registros: quem ler o chat já o vê incompleto
+          const had = store.isPartial(chatId)
+          store.markPartial(chatId, Number(m.head) || 0)
+          try {
+            await this.applyPage([...sessions, ...(m.records ?? [])])
+          } catch (e) {
+            // nada aplicado (o lote é uma transação): o chat fica como estava
+            if (!had) store.unmarkPartial(chatId)
+            throw e
+          }
+          // o feed pode já ter passado do head anotado
+          this.settlePartials()
+          return true
+        })
+        if (applied) this.tailDone.add(chatId)
+        return applied
+      } catch (e) {
+        if (!isNetwork(e)) this.log(`busca do fim de um chat falhou: ${(e as Error).message}`)
+        return false
+      } finally {
+        this.tails.delete(chatId)
+        this.emitChats([chatId])
+      }
+    })()
+    this.tails.set(chatId, p)
+    this.emitChats([chatId])
+    return p
+  }
+
+  /**
+   * 1º sync, antes do feed: os registros `chat` (todas as páginas — o `chat` muda a cada mensagem e
+   * tem `seq` alto: sem isso a lista demora) e o fim dos `RECENT_TAILS` chats mais recentes. O cursor
+   * não muda. Falha que não é de rede: segue só com o feed.
+   */
+  private async firstSyncHead(): Promise<void> {
+    const gen = this.gen
+    try {
+      let after = 0
+      for (let guard = 0; guard < 10_000; guard++) {
+        const r = await this.d.http.get<RecordsPage>(
+          `/api/v1/records?type=chat&after=${after}&limit=${RESYNC_PAGE}&payload=1`
+        )
+        if (!this.running || gen !== this.gen) return
+        const list = r.records ?? []
+        await this.exclusive(() => this.applyPage(list))
+        if (!r.has_more || !list.length) break
+        after = r.next ?? list[list.length - 1].seq
+      }
+    } catch (e) {
+      if (isNetwork(e)) throw e
+      this.log(`registros chat antes do feed: ${(e as Error).message}`)
+      return
+    }
+    const store = this.d.store
+    // os mais recentes da lista (os que já têm a marca — reinício no meio do 1º sync — ficam)
+    const recent = store
+      .listChats('')
+      .map((c) => c.id)
+      .filter((id) => !store.isLocalOnly(id))
+      .slice(0, RECENT_TAILS)
+      .filter((id) => !store.isPartial(id) && !this.tailDone.has(id))
+    if (!recent.length || this.descOff) return
+    // o 1º sozinho (um servidor antigo é reconhecido com um pedido só); os outros juntos
+    await this.fetchTail(recent[0])
+    if (this.descOff || !this.running || gen !== this.gen) return
+    await Promise.all(recent.slice(1).map((id) => this.fetchTail(id)))
   }
 
   async loadChatStates(): Promise<void> {

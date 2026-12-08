@@ -10,6 +10,11 @@
 //   "/delegate <tarefa>" → delegate_task;  "/delegate-bg <tarefa>" → em segundo plano;
 //   "/delegate-low <tarefa>" → delegate_task com reasoning_effort "low";
 //   "/wait" → wait_subagents;  "/subs" → check_subagents;  "/sleep <ms> <texto>" → espera e responde;
+//   "/tool <nome> <json>" → essa tool com esses argumentos;
+//   1.23.0: provedor com a base em "/pobre/…" → toda chamada de modelo dá o 402 do OpenRouter (sem
+//   crédito); os avisos derivados ("[Sem crédito…]", "[Troca de modelo: …]") no começo do texto do
+//   usuário não contam para o comando, e uma mensagem `user` só com eles no fim (troca no meio do
+//   turno) não esconde o resultado de tool anterior;
 //   "/tell <chat_id> <msg>" → send_to_chat;  "/ask-chat <chat_id> <msg>" → com wait_for_reply;
 //   "/chats" → list_chats;  "/info" → get_chat_info;  "/history <q>" → read_history (todos os chats);
 //   "/big" → resposta longa (enche o contexto para a compactação automática);
@@ -46,13 +51,27 @@ export interface FakeLlm {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/**
+ * Avisos derivados no começo do texto do usuário (só na cópia enviada): falha do provedor e troca de
+ * modelo (protocolo 1.23.0, @shared/modelNotices) — não são o comando.
+ */
+const DERIVED_NOTICE = /^\[(?:Sem crédito|Limite de uso atingido|Troca de modelo:)[^\]]*\]\s*/
+const withoutNotices = (t: string): string => {
+  let s = t
+  for (let m = DERIVED_NOTICE.exec(s); m; m = DERIVED_NOTICE.exec(s)) s = s.slice(m[0].length)
+  return s
+}
 const withoutCallNote = (t: string): string => {
-  // o aviso de interrupção (protocolo 1.21.0, @shared/interrupted) vem antes das notas da chamada
-  if (t.startsWith(INTERRUPT_NOTICE)) t = t.slice(INTERRUPT_NOTICE.length).trim()
+  // ordem (§4.3.8): falhas, interrupção (1.21.0, @shared/interrupted), troca, notas da chamada
+  t = withoutNotices(t)
+  if (t.startsWith(INTERRUPT_NOTICE)) t = withoutNotices(t.slice(INTERRUPT_NOTICE.length).trim())
   for (const n of [CALL_START_NOTE, CALL_END_NOTE])
     if (t.startsWith(n)) return t.slice(n.length).trim()
   return t
 }
+/** Corpo cru do 402 do OpenRouter sem crédito (o provedor "/pobre/" — 1.23.0, falha `credit`). */
+export const OR_402 =
+  '{"error":{"message":"Insufficient credits. Add more using https://openrouter.ai/settings/credits","code":402}}'
 
 const textOf = (c: unknown): string =>
   typeof c === 'string'
@@ -143,10 +162,23 @@ export function startFakeLlm(
       /* corpo inválido */
     }
     requests.push({ path, body })
+    // provedor sem crédito (1.23.0): toda chamada de modelo dele devolve o 402 do OpenRouter
+    if (path.startsWith('/pobre/')) {
+      res.writeHead(402, { 'Content-Type': 'application/json' })
+      res.end(OR_402)
+      return
+    }
     const anthropic = path.endsWith('/messages')
     const msgs = (body.messages ?? []) as Msg[]
-    const last = msgs[msgs.length - 1]
-    const lastUser = [...msgs].reverse().find((m) => m.role === 'user')
+    // troca de modelo no meio do turno (1.23.0, Chat Completions): o aviso vem numa mensagem `user`
+    // só com ele DEPOIS dos resultados de tool — o turno continua a partir dos resultados
+    const tailMsg = msgs[msgs.length - 1]
+    const tailText = tailMsg?.role === 'user' ? textOf(tailMsg.content).trim() : ''
+    const noticeOnly = msgs.length > 1 && !!tailText && !withoutNotices(tailText).trim()
+    const last = noticeOnly ? msgs[msgs.length - 2] : tailMsg
+    const lastUser = [...msgs]
+      .reverse()
+      .find((m) => m.role === 'user' && !(noticeOnly && m === tailMsg))
     // a nota dos marcadores da chamada (no começo da 1ª fala da chamada / da 1ª mensagem depois
     // dela) não é o comando: o texto do usuário vem depois dela
     const text = withoutCallNote(textOf(lastUser?.content).trim())
@@ -526,6 +558,11 @@ export function startFakeLlm(
         task: text.slice(9).trim() || 'tarefa',
         title: 'Ajudante'
       })
+    // qualquer tool com argumentos JSON: "/tool <nome> <json>" (ex.: check_subagents com all=true)
+    if (text.startsWith('/tool ')) {
+      const m = /^\/tool\s+(\S+)\s*([\s\S]*)$/.exec(text)
+      return toolCall(m?.[1] ?? 'datetime', JSON.parse(m?.[2]?.trim() || '{}'))
+    }
     if (text.startsWith('/wait')) return toolCall('wait_subagents', { timeout_s: 30 })
     if (text.startsWith('/subs')) return toolCall('check_subagents', {})
     if (text.startsWith('/sleep')) {

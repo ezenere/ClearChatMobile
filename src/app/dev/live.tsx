@@ -2,6 +2,10 @@
 // src/live/dev.ts e volta. Para o E2E no emulador (com uma conta aberta):
 //   adb shell am start -a android.intent.action.VIEW -d 'clearchat://dev/live'            liga
 //   …'clearchat://dev/live?do=grace|back|drop|quit|announce|saved|off'                   simula
+//   …'clearchat://dev/live?do=big'      conversa longa (3000 mensagens, 150 ms por página do host)
+//   …'clearchat://dev/live?do=slow'     host lento (1,5 s por página do histórico)
+//   …'clearchat://dev/live?do=legacy|modern'   host < 1.22.0 (sem `order: 'desc'`) / atual
+//   …'clearchat://dev/live?do=cards'    chat com os avisos 1.23.0–1.25.0 (src/live/devCards.ts)
 // A linha "CLEARCHAT_LIVE ..." sai no log do Metro/logcat (sem conteúdo).
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
@@ -9,7 +13,20 @@ import { Text, View } from 'react-native'
 import { devLiveAction, installDevLive, type DevLiveAction } from '@/live/dev'
 import { makeStyles } from '@/ui/theme'
 
-const ACTIONS = new Set(['grace', 'back', 'drop', 'quit', 'announce', 'saved', 'off'])
+const ACTIONS = new Set([
+  'slow',
+  'grace',
+  'back',
+  'drop',
+  'quit',
+  'announce',
+  'saved',
+  'off',
+  'big',
+  'legacy',
+  'modern',
+  'cards'
+])
 
 export default function DevLive() {
   const st = useStyles()

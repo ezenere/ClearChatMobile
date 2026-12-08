@@ -10,12 +10,12 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApprovalItemDecision } from '@shared/approvalPolicy'
 import { providerKind } from '@shared/providerKinds'
-import type { ApiMessage, ApprovalRequest, StoredMessage } from '@shared/types'
+import type { ApiMessage, ApprovalRequest, Session, StoredMessage } from '@shared/types'
 import { regenerateTargets, trailingErrorId } from '@vendor/renderer/branchView'
 import { describeError } from '@/account/errors'
 import { toolLabel } from '@/agent/toolLabels'
@@ -24,6 +24,9 @@ import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/Messag
 import { lastTypedKey } from '@/chat/follow'
 import { railPlanWindow } from '@/chat/rail'
 import { useMessageWindow } from '@/chat/useMessageWindow'
+import { useOlderHeader } from '@/chat/OlderHeader'
+import { SessionTabBar } from '@/chat/SessionTabBar'
+import { sessionActivity, sessionTabs } from '@/chat/sessionTabs'
 import { useModelLabel } from '@/chat/useModelLabel'
 import { warmModelNames } from '@/agent/providers'
 import { openHostPath } from '@/chat/chatPaths'
@@ -36,6 +39,7 @@ import {
   buildSessionView,
   localSelectFor,
   mainSession,
+  PARTIAL_VERSION_NOTE,
   sessionLabel,
   type LocalSel,
   type Row
@@ -94,6 +98,8 @@ export default function LiveChatScreen() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [localSel, setLocalSel] = useState<LocalSel | null>(null)
   const [showOld, setShowOld] = useState(true)
+  /** "Mais antigos" das abas aberto/fechado à mão (null = aberto só com a aba aberta lá). */
+  const [oldTabs, setOldTabs] = useState<boolean | null>(null)
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [modelPicker, setModelPicker] = useState(false)
@@ -170,16 +176,39 @@ export default function LiveChatScreen() {
       null
     )
   }, [loaded, sessions, sessionId])
+  // mensagens mais novas primeiro (1.22.0, §23.5 passo 2): a sessão aparece com a 1ª página e as
+  // anteriores chegam em segundo plano — até lá, histórico parcial (sem seletor nem ações de versão)
+  const sload = session ? lc.sessions.get(session.id) : undefined
+  const partial = !!sload && !sload.complete
   const view = useMemo(
     () =>
       loaded && session
-        ? buildSessionView({ ...loaded, sessions }, session, localSel, showOld)
+        ? buildSessionView({ ...loaded, sessions }, session, localSel, showOld, partial)
         : null,
-    [loaded, sessions, session, localSel, showOld]
+    [loaded, sessions, session, localSel, showOld, partial]
   )
   const sid = view?.session.id ?? ''
   const status = session ? liveStatus(session, liveView, entry?.running ?? false) : 'idle'
   const busy = BUSY_STATUS.has(status)
+  const hostRunning = entry?.running ?? false
+  const sessionBusy = useCallback(
+    (s: Session) => BUSY_STATUS.has(liveStatus(s, liveView, hostRunning)),
+    [liveView, hostRunning]
+  )
+  // abas: a principal, os subagentes do mais recente ao mais antigo (a última mensagem do histórico
+  // em memória — da sessão e dos descendentes —, senão a criação) e os parados há mais de 24 h em
+  // "Mais antigos"
+  const activityBySession = useMemo(
+    () => (loaded ? sessionActivity(loaded.messages) : {}),
+    [loaded]
+  )
+  const tabs = useMemo(
+    () => sessionTabs(sessions, activityBySession, now, sessionBusy, session?.id ?? null, oldTabs),
+    [sessions, activityBySession, now, sessionBusy, session, oldTabs]
+  )
+  // as sessões vêm inteiras na abertura (§23.5): um `subSessionId` fora delas foi apagado (1.25.0)
+  const sessionIds = useMemo(() => new Set(sessions.map((s) => s.id)), [sessions])
+  const sessionGone = useCallback((x: string) => !sessionIds.has(x), [sessionIds])
   // saiu da lista e voltou (o host reabriu o app): a tela volta sozinha
   const goneNow = !!gone && !entry
   const active = mode === 'remote' && !!entry && !goneNow
@@ -277,21 +306,29 @@ export default function LiveChatScreen() {
             onOpenSession,
             chatTitle: chatTitleOf,
             live: rowLive,
-            ...(hostFilesOn ? { onOpenPath: openPath } : {})
+            ...(hostFilesOn ? { onOpenPath: openPath } : {}),
+            sessionGone
           }
         : null,
-    [view, now, onSelectBranch, onOpenSession, chatTitleOf, rowLive, hostFilesOn, openPath]
+    [
+      view,
+      now,
+      onSelectBranch,
+      onOpenSession,
+      chatTitleOf,
+      rowLive,
+      hostFilesOn,
+      openPath,
+      sessionGone
+    ]
   )
   // a lista redesenha as células na troca de tema (DESIGN §2.1)
 
   const draft = liveView?.drafts[sid] ?? null
   const clock = liveView?.reasoningClocks[sid]
   // janela de mensagens (= desktop): só as últimas linhas vão para a lista; o resto monta ao rolar.
-  // Ela se fixa quando o histórico da sessão terminou de chegar do host.
-  const windowReady =
-    !!view &&
-    lc.phase !== 'loading' &&
-    (view.session.depth === 0 || !!live.history(id)?.sessionLoaded(view.session.id))
+  // Ela se fixa com a 1ª página da sessão (o fim da conversa); as anteriores entram acima, fora dela.
+  const windowReady = !!view && lc.phase !== 'loading' && lc.sessions.has(view.session.id)
   /** A última mensagem digitada da sessão (o "enviando…" sai quando a gravada chega). */
   const typedKey = useMemo(() => lastTypedKey(view?.rows ?? NO_ROWS), [view])
   /** Envio e rascunho: sempre no fim (só aparecem com a janela no fim). */
@@ -316,6 +353,15 @@ export default function LiveChatScreen() {
   )
   const attached = mw.r.attached
   const onSent = mw.sent
+  const olderRetry = useCallback(() => live.retryOlder(id, sid), [id, sid])
+  // "Carregando as mensagens anteriores…" no topo da lista (altura fixa: ver OlderHeader)
+  const olderHeader = useOlderHeader(
+    sid,
+    partial,
+    mw.r.start === 0,
+    sload?.error ?? null,
+    olderRetry
+  )
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
   // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
@@ -590,7 +636,8 @@ export default function LiveChatScreen() {
       </View>
     )
 
-  if (!loaded)
+  // host < 1.22.0 (todas as páginas em ordem crescente): a conversa só aparece no fim, sem pular
+  if (!loaded || lc.phase === 'loading')
     return (
       <View style={[st.root, { paddingTop: insets.top }]} testID="live-loading">
         {header}
@@ -630,7 +677,6 @@ export default function LiveChatScreen() {
     )
 
   const queue = liveView?.queues[sid] ?? []
-  const stillLoading = lc.phase === 'loading'
 
   return (
     <AttachmentSourceCtx.Provider value={source}>
@@ -638,41 +684,13 @@ export default function LiveChatScreen() {
         {header}
         <View style={st.sheet}>
           {sessions.length > 1 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={st.tabs}
-              contentContainerStyle={st.tabsIn}
-            >
-              {sessions.map((s) => {
-                const on = s.id === view?.session.id
-                const sBusy = BUSY_STATUS.has(liveStatus(s, liveView, entry?.running ?? false))
-                return (
-                  <Pressable
-                    key={s.id}
-                    testID={`session-tab-${s.depth === 0 ? 'main' : s.id}`}
-                    onPress={() => onOpenSession(s.id)}
-                    style={({ pressed }) => [
-                      st.tab,
-                      on ? st.tabOn : pressed && { backgroundColor: colors.hover }
-                    ]}
-                  >
-                    {sBusy ? (
-                      <ActivityIndicator size={12} color={colors.accentStrong} />
-                    ) : (
-                      <Ionicons
-                        name={s.depth === 0 ? 'chatbubble-outline' : 'git-network-outline'}
-                        size={14}
-                        color={on ? colors.fg : colors.subtle}
-                      />
-                    )}
-                    <Text style={[st.tabText, on && st.tabTextOn]} numberOfLines={1}>
-                      {sessionLabel(s)}
-                    </Text>
-                  </Pressable>
-                )
-              })}
-            </ScrollView>
+            <SessionTabBar
+              tabs={tabs}
+              currentId={view?.session.id ?? null}
+              busy={sessionBusy}
+              onOpen={onOpenSession}
+              onToggleOld={setOldTabs}
+            />
           ) : null}
           <KeyboardAvoidingView
             behavior="padding"
@@ -692,10 +710,11 @@ export default function LiveChatScreen() {
                   extraData={listExtra}
                   initialScrollIndex={mw.data.length ? mw.data.length - 1 : undefined}
                   {...mw.listProps}
+                  ListHeaderComponent={olderHeader}
                   ListEmptyComponent={
                     <View style={st.center}>
                       <Text style={st.goneText}>
-                        {view.session.depth > 0 && !live.history(id)?.sessionLoaded(view.session.id)
+                        {view.session.depth > 0 && !lc.sessions.has(view.session.id)
                           ? 'Carregando o subagente…'
                           : 'Nenhuma mensagem nesta sessão.'}
                       </Text>
@@ -729,11 +748,6 @@ export default function LiveChatScreen() {
               </Pressable>
             ) : null}
             <View style={st.footer}>
-              {stillLoading ? (
-                <Strip icon="sync-outline" tone="muted" testID="strip-live-loading">
-                  Carregando o resto do histórico de {hostName}…
-                </Strip>
-              ) : null}
               {view?.localOverride ? (
                 <View style={st.footRow} testID="local-version-note">
                   <Ionicons name="git-branch-outline" size={16} color={colors.accentStrong} />
@@ -838,6 +852,7 @@ export default function LiveChatScreen() {
                   openFile={hostFilesOn ? openFileSel : null}
                   onClearOpenFile={() => openFileStore.clear(id)}
                   files={hostFilesOn ? hostFiles : null}
+                  subagent={view?.session.depth ? sessionLabel(view.session) : null}
                 />
               </View>
             </View>
@@ -851,6 +866,7 @@ export default function LiveChatScreen() {
           canAct={canAct}
           canRegenerate={!!actionMsg && regen.has(actionMsg.id) && view?.session.depth === 0}
           trailingError={!!actionMsg && trailingError === actionMsg.id}
+          versionNote={view?.partial ? PARTIAL_VERSION_NOTE : null}
           onClose={() => setActionMsg(null)}
           h={handlers}
           deleteRequest={deleteMsg}
@@ -1059,25 +1075,6 @@ const useStyles = makeStyles((c) => ({
   title: { color: c.fg, fontSize: 16, lineHeight: 21, fontWeight: '600' },
   liveBadge: { color: c.subtle, fontSize: 13, lineHeight: 17, flexShrink: 1 },
   liveBadgeAway: { color: c.faint },
-  tabs: { flexGrow: 0 },
-  tabsIn: {
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xs
-  },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    maxWidth: 220,
-    height: 32,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill
-  },
-  tabOn: { backgroundColor: c.active },
-  tabText: { color: c.subtle, fontSize: 13, fontWeight: '500' },
-  tabTextOn: { color: c.fg },
   center: {
     flex: 1,
     alignItems: 'center',

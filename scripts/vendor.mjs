@@ -61,6 +61,8 @@ const GROUPS = {
     files: [
       'types.ts',
       'branches.ts',
+      // check_subagents: só os ativos por padrão e as últimas ações (2026-12-08)
+      'subagentList.ts',
       'sync.ts',
       'modelParams.ts',
       'providerKinds.ts',
@@ -193,7 +195,9 @@ const GROUPS = {
       // trilho do agente: bolinhas, linha entre a 1ª e a última, faixa entre chamadas (= desktop)
       'rail.ts',
       // janela de mensagens: só as últimas montadas, mais acima ao rolar (= desktop)
-      'messageWindow.ts'
+      'messageWindow.ts',
+      // seletor de sessões: mais recentes primeiro e "Mais antigos" (2026-12-08)
+      'sessionOrder.ts'
     ]
   }
 }

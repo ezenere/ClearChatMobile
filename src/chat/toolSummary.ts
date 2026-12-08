@@ -1,11 +1,49 @@
 // Resumo de uma linha dos argumentos de cada tool (cabeçalho do card) e ícone — mesmo texto do
 // ToolCard do desktop (ClearChatDesktop/src/renderer/src/components/chat/ToolCard.tsx).
+// Shell em segundo plano (protocolo 1.24.0, §4.3.6): os nomes antigos `process_*` com o rótulo e o
+// ícone dos atuais (`shell`/`shell_*`) e o "em segundo plano · pN" do `shell` que ficou rodando.
 import { isMemoryTool, memoryToolSummary } from '@vendor/renderer/memory'
 import { isSkillTool, skillToolSummary } from '@vendor/renderer/skills'
+import { TOOL_ALIASES } from '@shared/types'
 import type { IconName } from '@/ui/Button'
 import { weatherToolSummary } from '@shared/weather'
 
 const shortId = (id: string): string => (id.length > 12 ? `${id.slice(0, 8)}…` : id)
+
+/**
+ * Nome com que o passo aparece (rótulo e ícone): os antigos `search_tool` (→ `tool_search`, 1.12.0)
+ * e `process_*` (→ `shell`/`shell_*`, 1.24.0) viram o atual (= desktop); os outros, como vieram.
+ */
+export function toolDisplayName(name: string): string {
+  const alias = TOOL_ALIASES[name]
+  return alias && (alias === 'tool_search' || name.startsWith('process_')) ? alias : name
+}
+
+/** Id do comando em segundo plano no resultado do `shell` (ou do `process_start` antigo). */
+export function shellJobIdOf(result: string): string | null {
+  const m = /\[processo (p\d+)|segundo plano como (p\d+)/.exec(result)
+  return m ? (m[1] ?? m[2] ?? null) : null
+}
+
+/**
+ * `shell` em segundo plano (`background`, `wait_for`, ou que passou do `timeout_ms`): o id do comando
+ * (do resultado; null = ainda sem ele) e o `wait_for`. null = não é um comando em segundo plano.
+ */
+export function shellBackgroundOf(
+  name: string,
+  args: Record<string, unknown> | null,
+  result: string
+): { id: string | null; waitFor: string } | null {
+  if (toolDisplayName(name) !== 'shell') return null
+  const id = shellJobIdOf(result)
+  const waitFor = typeof args?.wait_for === 'string' ? args.wait_for : ''
+  if (!id && args?.background !== true && !waitFor) return null
+  return { id, waitFor }
+}
+
+/** Texto do selo: "em segundo plano · p3". */
+export const shellBackgroundLabel = (id: string | null): string =>
+  id ? `em segundo plano · ${id}` : 'em segundo plano'
 
 export function parseArgs(raw: string): Record<string, unknown> | null {
   try {
@@ -30,13 +68,13 @@ export function toolSummary(name: string, args: Record<string, unknown> | null):
   if (isSkillTool(name)) return skillToolSummary(name, args)
   const pick = (k: string): string => (typeof args[k] === 'string' ? (args[k] as string) : '')
   const join = (xs: unknown[]) => xs.filter(Boolean).join(' · ')
-  switch (name) {
+  // nomes antigos (process_* → shell/shell_*): o resumo do atual
+  switch (toolDisplayName(name)) {
     case 'shell':
     case 'bash':
-      return pick('command')
-    case 'process_start':
+      // com rótulo (`name`, comando em segundo plano): "[vite] npm run dev"
       return [pick('name') && `[${pick('name')}]`, pick('command')].filter(Boolean).join(' ')
-    case 'process_logs':
+    case 'shell_logs':
       return join([
         pick('id'),
         pick('pattern') && `/${pick('pattern')}/${args.case_insensitive === true ? 'i' : ''}`,
@@ -44,10 +82,15 @@ export function toolSummary(name: string, args: Record<string, unknown> | null):
         args.offset != null && `a partir da linha ${String(args.offset)}`,
         args.tail != null && `últimas ${String(args.tail)}`
       ])
-    case 'process_list':
+    case 'shell_list':
       return ''
-    case 'process_stop':
+    case 'shell_stop':
       return join([pick('id'), pick('signal')])
+    case 'subagent_changes': {
+      // 1.25.0: ver / aplicar / descartar as mudanças de um subagente isolado num worktree
+      const repos = Array.isArray(args.repos) ? args.repos.filter((r) => typeof r === 'string') : []
+      return join([pick('action'), shortId(pick('id')), repos.length && repos.join(', ')])
+    }
     case 'web_search':
       return pick('query')
     case 'browse_url':
@@ -57,9 +100,16 @@ export function toolSummary(name: string, args: Record<string, unknown> | null):
         args.links === true && 'links'
       ])
     case 'delegate_task': {
-      // esforço próprio do subagente (protocolo 1.18.0) junto do título
+      // esforço próprio do subagente (protocolo 1.18.0) e a cópia isolada (1.25.0) junto do título
       const what = pick('title') || pick('task')
-      return pick('reasoning_effort') ? `${what} · esforço ${pick('reasoning_effort')}` : what
+      const wt = Array.isArray(args.worktree)
+        ? args.worktree.filter((r) => typeof r === 'string')
+        : []
+      return join([
+        what,
+        pick('reasoning_effort') && `esforço ${pick('reasoning_effort')}`,
+        wt.length && `worktree ${wt.join(', ')}`
+      ])
     }
     case 'search_files': {
       const where = [pick('glob'), pick('path')].filter(Boolean).join(' · ')
@@ -174,10 +224,9 @@ const ICONS: Record<string, IconName> = {
   edit_file: 'create-outline',
   shell: 'terminal-outline',
   bash: 'terminal-outline',
-  process_start: 'play-outline',
-  process_logs: 'reader-outline',
-  process_list: 'pulse-outline',
-  process_stop: 'stop-circle-outline',
+  shell_logs: 'reader-outline',
+  shell_list: 'pulse-outline',
+  shell_stop: 'stop-circle-outline',
   web_search: 'search',
   browse_url: 'globe-outline',
   list_models: 'hardware-chip-outline',
@@ -190,6 +239,7 @@ const ICONS: Record<string, IconName> = {
   wait_subagents: 'hourglass-outline',
   cancel_subagent: 'stop-circle-outline',
   message_subagent: 'chatbox-ellipses-outline',
+  subagent_changes: 'git-compare-outline',
   ask_user: 'help-circle-outline',
   memory_search: 'bookmark-outline',
   memory_read: 'bookmark-outline',
@@ -207,4 +257,6 @@ const ICONS: Record<string, IconName> = {
   search_tool: 'book-outline'
 }
 
-export const toolIcon = (name: string): IconName => ICONS[name] ?? 'construct-outline'
+/** Ícone do passo (nomes antigos → o do atual). */
+export const toolIcon = (name: string): IconName =>
+  ICONS[toolDisplayName(name)] ?? ICONS[name] ?? 'construct-outline'

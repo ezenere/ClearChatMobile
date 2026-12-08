@@ -1,12 +1,21 @@
 // Histórico de um chat só ao vivo aberto no celular (SYNC_PROTOCOL.md §23.5–§23.6): vem do host sob
 // demanda (`history.list`/`history.changes`/`history.item`) e é atualizado pelos `rec` do stream.
 // Ordem ao abrir: (1) a inscrição no stream já foi confirmada — a partir daqui os `rec` ficam
-// guardados; (2) `history.list` do chat, das sessões e das mensagens da sessão principal (todas as
-// páginas; itens grandes/omitidos por `history.item`); (3) junta por item — o maior `lseq` vence,
-// exclusões ficam guardadas com o lseq delas, e os `rec` guardados entram pela mesma regra; (4)
-// `conhecido` = maior lseq visto: `rec` com lseq > conhecido + 1 ou `snapshot.live.lseq` > conhecido
-// = mudanças perdidas → `history.changes { since }` (+ `history.item`); `reset` → recarrega; (5)
-// epoch diferente num resultado → o dono recomeça do zero. Subsessões são carregadas quando abertas.
+// guardados; (2) `history.list` do chat, das sessões e das mensagens da sessão principal (itens
+// grandes/omitidos por `history.item`); (3) junta por item — o maior `lseq` vence, exclusões ficam
+// guardadas com o lseq delas, e os `rec` guardados entram pela mesma regra; (4) `conhecido` = maior
+// lseq visto: `rec` com lseq > conhecido + 1 ou `snapshot.live.lseq` > conhecido = mudanças perdidas
+// → `history.changes { since }` (+ `history.item`); `reset` → recarrega; (5) epoch diferente num
+// resultado → o dono recomeça do zero. Subsessões são carregadas quando abertas.
+//
+// Mais novas primeiro (protocolo 1.22.0, §23.5 passo 2): as mensagens de uma sessão vêm com
+// `order: 'desc'` — a 1ª página (`FIRST_PAGE`) já mostra o fim da conversa e o resto chega em
+// segundo plano, página a página (a junção por lseq não depende da ordem). Enquanto faltam páginas a
+// sessão está INCOMPLETA (`sessionComplete`): a tela trata `parentId` que ainda não chegou como raiz e
+// esconde o seletor/as ações de versão. Erro numa página do segundo plano não derruba a tela: tenta de
+// novo algumas vezes e depois fica o aviso com "Tentar de novo" (`retryOlder`). Host < 1.22.0 responde
+// sem `order`: o cursor recebido é da ordem crescente — segue nela até o fim e só então a conversa
+// aparece (como antes).
 // SÓ EM MEMÓRIA: nada daqui vai para banco, arquivo, cache de imagens, índice de busca ou log.
 // Puro: os comandos entram por `deps.command`.
 import type { Session, StoredMessage } from '@shared/types'
@@ -29,9 +38,33 @@ export interface HistoryDeps {
   /** Um resultado veio com outro epoch: o dono descarta este histórico e recomeça (§23.5.5). */
   onEpoch?: (epoch: number) => void
   log?: (msg: string) => void
+  /** Espera antes de cada nova tentativa de uma página em segundo plano (ms). */
+  retryDelays?: readonly number[]
+  /** Timer das novas tentativas (testes). */
+  sleep?: (ms: number) => Promise<void>
 }
 
 export type HistoryPhase = 'loading' | 'ready' | 'error'
+
+/** Mensagens da 1ª página (o fim da conversa, §23.5 passo 2: `limit` ≈ 50). */
+export const FIRST_PAGE = 50
+/** Novas tentativas de uma página em segundo plano antes do aviso. */
+const RETRY_DELAYS = [1000, 3000, 8000]
+
+/** Estado de uma sessão para a tela: `complete` = todas as páginas; `error` = o segundo plano parou. */
+export interface SessionLoad {
+  complete: boolean
+  error: string | null
+}
+
+interface SessionState {
+  complete: boolean
+  /** Cursor da próxima página (ordem decrescente). */
+  after: string | null
+  running: boolean
+  error: string | null
+  code: string | null
+}
 
 interface Held {
   type: LiveItemType
@@ -39,6 +72,8 @@ interface Held {
   lseq: number
   deleted: boolean
   data: Record<string, unknown> | null
+  /** A mensagem já interpretada (o objeto muda só quando o item muda). */
+  msg?: StoredMessage
 }
 
 export class HistoryError extends Error {
@@ -58,6 +93,14 @@ class EpochChanged extends Error {
 
 const k = (type: string, id: string): string => `${type}\u0000${id}`
 
+const doneState = (): SessionState => ({
+  complete: true,
+  after: null,
+  running: false,
+  error: null,
+  code: null
+})
+
 const cmpMsg = (a: StoredMessage, b: StoredMessage): number =>
   a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
@@ -72,7 +115,8 @@ export class LiveHistory {
   private errorV: string | null = null
   /** `rec` guardados enquanto o histórico carrega. */
   private buffer: { lseq: number; items: LiveItem[] }[] | null = []
-  private loadedSessions = new Set<string>()
+  /** Sessões com a 1ª página já aqui (o resto pode estar chegando em segundo plano). */
+  private sessions = new Map<string, SessionState>()
   private loadingSessions = new Map<string, Promise<void>>()
   private catching: Promise<void> | null = null
   private catchAgain: number | null = null
@@ -112,8 +156,21 @@ export class LiveHistory {
 
   getVersion = (): number => this.version
 
+  /** A sessão já tem o que mostrar (a 1ª página — o fim da conversa — ou tudo). */
   sessionLoaded(sessionId: string): boolean {
-    return this.loadedSessions.has(sessionId)
+    return this.sessions.has(sessionId)
+  }
+
+  /** Todas as páginas da sessão chegaram (a árvore de versões vale inteira, §4.3.8). */
+  sessionComplete(sessionId: string): boolean {
+    return !!this.sessions.get(sessionId)?.complete
+  }
+
+  /** Estado de cada sessão já mostrada (a tela: histórico parcial, aviso e "Tentar de novo"). */
+  sessionLoads(): Map<string, SessionLoad> {
+    const out = new Map<string, SessionLoad>()
+    for (const [id, s] of this.sessions) out.set(id, { complete: s.complete, error: s.error })
+    return out
   }
 
   /** Item cru (testes). */
@@ -135,7 +192,8 @@ export class LiveHistory {
       if (it.deleted || !it.data) continue
       if (it.type === 'session') sessions.push(sessionFromPlain(it.id, it.data))
       else if (it.type === 'message') {
-        const m = messageFromPlain(it.id, it.data)
+        // páginas em segundo plano refazem a lista: o que não mudou não é interpretado de novo
+        const m = (it.msg ??= messageFromPlain(it.id, it.data))
         const list = messages.get(m.sessionId)
         if (list) list.push(m)
         else messages.set(m.sessionId, [m])
@@ -168,13 +226,16 @@ export class LiveHistory {
     this.buffer = this.buffer ?? []
     this.touch()
     try {
-      await this.loadAll(gen)
+      // a sessão principal: a 1ª página (o fim) ou, num host antigo, todas
+      const main = await this.loadAll(gen)
       if (gen !== this.gen || this.disposed) return
       const held = this.buffer ?? []
       this.buffer = null
       this.phaseV = 'ready'
       for (const r of held) this.applyRec(r.lseq, r.items)
       this.touch()
+      // o resto, das mais novas para as mais antigas, acima do que já está na tela
+      if (main) this.background(main, gen)
     } catch (e) {
       if (gen !== this.gen || this.disposed) return
       if (e instanceof EpochChanged) {
@@ -192,7 +253,7 @@ export class LiveHistory {
   retry(): Promise<void> {
     this.items.clear()
     this.known = 0
-    this.loadedSessions.clear()
+    this.sessions.clear()
     this.loadedCount = 0
     this.unavailable = 0
     this.buffer = []
@@ -239,7 +300,11 @@ export class LiveHistory {
       void this.retry()
       return
     }
-    if (this.phaseV === 'ready') this.catchUp(this.known)
+    if (this.phaseV === 'ready') {
+      this.catchUp(this.known)
+      // as anteriores que pararam num erro: tenta de novo junto
+      for (const [id, s] of this.sessions) if (s.error) this.retryOlder(id)
+    }
   }
 
   private applyRec(lseq: number, items: LiveItem[]): void {
@@ -312,38 +377,55 @@ export class LiveHistory {
     return r
   }
 
-  /** Todas as páginas de um `history.list`. Itens sem data voltam para `history.item`. */
-  private async listAll(type: LiveItemType, gen: number, sessionId?: string): Promise<LiveItem[]> {
-    const out: LiveItem[] = []
-    let after: string | null = null
+  /**
+   * Junta uma página de `history.list` (itens sem data → `history.item`) e devolve o cursor da
+   * próxima (null = fim). `live: false` — histórico, não mudança: não troca o rascunho (§11).
+   */
+  private async takePage(
+    r: Record<string, unknown>,
+    after: string | null,
+    gen: number
+  ): Promise<string | null> {
+    const items = (Array.isArray(r.items) ? r.items : [])
+      .map(parseLiveItem)
+      .filter((x): x is LiveItem => !!x)
+    const fetch: LiveItem[] = []
+    for (const it of items) if (this.put(it, false) === 'fetch') fetch.push(it)
+    if (fetch.length) await this.fetchItems(fetch, gen, false)
+    this.touch()
+    const next = typeof r.next === 'string' && r.next ? r.next : null
+    return next && next !== after ? next : null
+  }
+
+  /** Todas as páginas de um `history.list` em ordem crescente, a partir de `after`. */
+  private async listAll(
+    type: LiveItemType,
+    gen: number,
+    sessionId?: string,
+    from: string | null = null
+  ): Promise<void> {
+    let after = from
     for (let page = 0; page < 10_000; page++) {
       const r = await this.cmd(
         'history.list',
         { type, ...(sessionId ? { sessionId } : {}), after, limit: LIVE.historyPageMaxItems },
         gen
       )
-      const items = (Array.isArray(r.items) ? r.items : [])
-        .map(parseLiveItem)
-        .filter((x): x is LiveItem => !!x)
-      const fetch: LiveItem[] = []
-      for (const it of items) if (this.put(it, false) === 'fetch') fetch.push(it)
-      out.push(...items)
-      if (fetch.length) await this.fetchItems(fetch, gen)
-      this.touch()
-      const next = typeof r.next === 'string' && r.next ? r.next : null
-      if (!next || next === after) break
+      const next = await this.takePage(r, after, gen)
+      if (!next) break
       after = next
     }
-    return out
   }
 
-  private async loadAll(gen: number): Promise<void> {
+  /** Passo 2: chat, sessões e a sessão principal. Devolve a sessão com páginas a buscar. */
+  private async loadAll(gen: number): Promise<string | null> {
     await this.listAll('chat', gen)
     const chat = this.items.get(k('chat', this.chatId))
     if (!chat?.data || chat.deleted) throw new HistoryError('O host não tem mais este chat.')
     await this.listAll('session', gen)
     const main = this.mainSessionId()
-    if (main) await this.loadSession(main, gen)
+    if (!main) return null
+    return (await this.loadSession(main, gen)) ? main : null
   }
 
   private mainSessionId(): string | null {
@@ -356,18 +438,106 @@ export class LiveHistory {
     return null
   }
 
-  private async loadSession(sessionId: string, gen: number): Promise<void> {
-    await this.listAll('message', gen, sessionId)
-    this.loadedSessions.add(sessionId)
+  /**
+   * Mensagens de uma sessão, das mais novas para as mais antigas (1.22.0): só a 1ª página aqui;
+   * true = faltam páginas (o segundo plano busca). Host < 1.22.0 (o resultado sem `order`):
+   * o cursor é da ordem crescente — todas as páginas nela, como antes.
+   */
+  private async loadSession(sessionId: string, gen: number): Promise<boolean> {
+    const r = await this.cmd(
+      'history.list',
+      { type: 'message', sessionId, after: null, limit: FIRST_PAGE, order: 'desc' },
+      gen
+    )
+    const next = await this.takePage(r, null, gen)
+    if (r.order !== 'desc') {
+      if (next) await this.listAll('message', gen, sessionId, next)
+      this.sessions.set(sessionId, { ...doneState() })
+      return false
+    }
+    this.sessions.set(sessionId, { ...doneState(), complete: !next, after: next })
+    return !!next
+  }
+
+  /**
+   * As páginas que faltam de uma sessão, em segundo plano. Falha: tenta de novo (`retryDelays`) e
+   * depois para com o aviso (`sessionLoads().error`); o que já está na tela continua.
+   */
+  private background(sessionId: string, gen: number): void {
+    const s = this.sessions.get(sessionId)
+    if (!s || s.complete || s.running || this.disposed || gen !== this.gen) return
+    s.running = true
+    s.error = null
+    s.code = null
+    const delays = this.d.retryDelays ?? RETRY_DELAYS
+    const sleep = this.d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    void (async () => {
+      let fails = 0
+      while (!s.complete && gen === this.gen && !this.disposed) {
+        try {
+          const r = await this.cmd(
+            'history.list',
+            {
+              type: 'message',
+              sessionId,
+              after: s.after,
+              limit: LIVE.historyPageMaxItems,
+              order: 'desc'
+            },
+            gen
+          )
+          // o cursor é da ordem decrescente: sem `order` o host não a seguiu
+          if (r.order !== 'desc') throw new HistoryError('Resposta inválida do host.', 'invalid')
+          const next = await this.takePage(r, s.after, gen)
+          fails = 0
+          if (next) s.after = next
+          else s.complete = true
+        } catch (e) {
+          if (e instanceof EpochChanged) {
+            this.fail(e)
+            break
+          }
+          if (gen !== this.gen || this.disposed) break
+          if (e instanceof HistoryError && e.message === 'cancelado') break
+          const code = e instanceof HistoryError ? e.code : null
+          // recusa do host (cursor inválido, chat que deixou de ser ao vivo): repetir não adianta
+          if (code === null && fails < delays.length) {
+            await sleep(delays[fails++])
+            continue
+          }
+          this.d.log?.(`histórico ao vivo (anteriores): ${(e as Error).message}`)
+          s.error =
+            e instanceof Error && e.message
+              ? e.message
+              : 'Não deu para carregar as mensagens anteriores.'
+          s.code = code
+          break
+        }
+      }
+      s.running = false
+      if (gen === this.gen && !this.disposed) this.touch()
+    })()
+  }
+
+  /** "Tentar de novo" no aviso das anteriores: continua de onde parou (cursor inválido → do fim). */
+  retryOlder(sessionId: string): void {
+    const s = this.sessions.get(sessionId)
+    if (!s || s.complete || s.running || this.disposed) return
+    if (s.code === 'invalid') s.after = null
+    this.background(sessionId, this.gen)
+    this.touch()
   }
 
   /** Subsessão (subagente) aberta na tela: carrega as mensagens dela (§23.5.2, sob demanda). */
   ensureSession(sessionId: string): Promise<void> {
-    if (this.disposed || this.loadedSessions.has(sessionId)) return Promise.resolve()
+    if (this.disposed || this.sessions.has(sessionId)) return Promise.resolve()
     const cur = this.loadingSessions.get(sessionId)
     if (cur) return cur
     const gen = this.gen
     const p = this.loadSession(sessionId, gen)
+      .then((more) => {
+        if (more) this.background(sessionId, gen)
+      })
       .catch((e) => this.fail(e))
       .finally(() => this.loadingSessions.delete(sessionId))
     this.loadingSessions.set(sessionId, p)
@@ -375,7 +545,11 @@ export class LiveHistory {
   }
 
   /** `history.item` por id (lotes ≤ 200; `omitted` volta a ser pedido) e pedaços dos grandes. */
-  private async fetchItems(list: LiveItem[], gen: number): Promise<void> {
+  private async fetchItems(
+    list: LiveItem[],
+    gen: number,
+    live = this.phaseV === 'ready'
+  ): Promise<void> {
     const large = list.filter((x) => x.large)
     let want = list.filter((x) => !x.large).map((x) => ({ type: x.type, id: x.id }))
     for (let round = 0; want.length && round < 20; round++) {
@@ -390,7 +564,7 @@ export class LiveHistory {
         seen.add(k(it.type, it.id))
         if (it.omitted) again.push({ type: it.type, id: it.id })
         else if (it.large) large.push(it)
-        else this.put(it, this.phaseV === 'ready')
+        else this.put(it, live)
       }
       // o host DEVE devolver `deleted` para o inexistente: o que não veio fica de fora
       this.unavailable += batch.filter((b) => !seen.has(k(b.type, b.id))).length
@@ -403,12 +577,12 @@ export class LiveHistory {
       }
       want = [...again, ...rest]
     }
-    for (const it of large) await this.fetchPieces(it, gen)
+    for (const it of large) await this.fetchPieces(it, gen, live)
     this.touch()
   }
 
   /** Item acima de LIVE_ITEM_INLINE_MAX_BYTES: pedaços em base64 do JSON de `data` (§23.5). */
-  private async fetchPieces(it: LiveItem, gen: number): Promise<void> {
+  private async fetchPieces(it: LiveItem, gen: number, live: boolean): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const parts: Uint8Array[] = []
       let offset = 0
@@ -466,10 +640,7 @@ export class LiveHistory {
       }
       if (!data || typeof data !== 'object' || Array.isArray(data))
         throw new HistoryError('Resposta inválida do host.')
-      this.put(
-        { type: it.type, id: it.id, lseq, data: data as Record<string, unknown> },
-        this.phaseV === 'ready'
-      )
+      this.put({ type: it.type, id: it.id, lseq, data: data as Record<string, unknown> }, live)
       return
     }
     this.unavailable++
@@ -523,7 +694,7 @@ export class LiveHistory {
   private async reload(gen: number): Promise<void> {
     if (gen !== this.gen) return
     this.items.clear()
-    this.loadedSessions.clear()
+    this.sessions.clear()
     this.loadedCount = 0
     this.known = 0
     this.buffer = []

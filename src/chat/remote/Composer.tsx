@@ -302,7 +302,8 @@ export function RemoteComposer({
   voiceConfig,
   openFile = null,
   onClearOpenFile,
-  files = null
+  files = null,
+  subagent = null
 }: {
   busy: boolean
   statusText: string | null
@@ -332,6 +333,12 @@ export function RemoteComposer({
   onClearOpenFile?: () => void
   /** `fs.list` do host (chat de outro dispositivo com os arquivos ao alcance): popup de `@`. */
   files?: HostLister | null
+  /**
+   * Sessão de SUBAGENTE aberta (o rótulo dela): a tarja "Subagente <rótulo>" presa em cima do campo
+   * e a faixa com a borda na cor do tema (pedido do usuário 2026-12-07 — "às vezes eu mando sem
+   * querer mensagens para o subagente"; = desktop). null = principal (nada muda).
+   */
+  subagent?: string | null
 }) {
   const c = useStyles()
   const { colors } = useTheme()
@@ -670,7 +677,20 @@ export function RemoteComposer({
           </ScrollView>
         </View>
       ) : null}
-      <View style={c.box}>
+      {subagent ? (
+        <View
+          style={c.subTab}
+          testID="subagent-tab"
+          accessible
+          accessibilityLabel={`Mensagens vão para o subagente ${subagent}`}
+        >
+          <Ionicons name="git-network-outline" size={13} color={colors.onAccent} />
+          <Text style={c.subTabText} numberOfLines={1}>
+            Subagente {subagent}
+          </Text>
+        </View>
+      ) : null}
+      <View style={[c.box, subagent ? c.boxSub : null]} testID="composer-box">
         {atts.length || picked.length || chip ? (
           <ScrollView
             horizontal
@@ -1126,6 +1146,23 @@ const useStyles = makeStyles((k) => ({
     backgroundColor: k.surface,
     paddingTop: spacing.xs
   },
+  // sessão de subagente: a faixa ganha a borda de cima na cor do tema (as outras bordas seriam as
+  // da tela) e a tarja fica presa a ela, à esquerda — = o card com `border-accent` do desktop
+  boxSub: { borderTopWidth: 2, borderTopColor: k.accent, paddingTop: spacing.xs - 2 },
+  subTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    maxWidth: '70%',
+    marginLeft: spacing.lg,
+    height: 24,
+    paddingHorizontal: 10,
+    borderTopLeftRadius: radius.sm,
+    borderTopRightRadius: radius.sm,
+    backgroundColor: k.accent
+  },
+  subTabText: { flexShrink: 1, color: k.onAccent, fontSize: 12, fontWeight: '500' },
   atts: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: 10 },
   att: {
     flexDirection: 'row',

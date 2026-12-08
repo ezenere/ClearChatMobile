@@ -1,5 +1,7 @@
 // Servidor de sync de mentira (em memória) para os testes do motor: feed por seq com piso de
-// tombstones (410), /records paginado, /records/fetch, push atômico com as regras de revisão (§7.4:
+// tombstones (410), /records paginado (filtros `type`/`scope`; desde 1.22.0 `order=desc&before=`, com
+// as recusas do servidor de verdade; `legacyRecords` = servidor < 1.22.0, que ignora os dois e
+// responde sem `order`), /records/fetch, push atômico com as regras de revisão (§7.4:
 // rev_mismatch, gone, idempotência por push_id, cascata do chat, chat_busy), estados de chat e blobs.
 // Implementa a interface EngineHttp direto (erros como o SyncHttp real: SyncApiError/SyncNetworkError).
 import { SyncApiError, SyncNetworkError } from '../src/vendor/desktop/sync/http'
@@ -31,6 +33,10 @@ export class FakeSync implements EngineHttp {
   /** Registros acima deste tamanho (bytes do ciphertext) vêm `omitted` no feed. */
   omitAbove = Infinity
   offline = false
+  /** Servidor < 1.22.0: `/records` ignora `order`/`before` (ordem crescente, sem `order`). */
+  legacyRecords = false
+  /** Atraso (ms) de cada GET (por caminho, prefixo) — para intercalar o pull com outra busca. */
+  delays: { prefix: string; ms: number }[] = []
   calls: string[] = []
   /** Corpos dos pushes recebidos (chat_bases / host_epochs). */
   pushes: PushBody[] = []
@@ -67,9 +73,16 @@ export class FakeSync implements EngineHttp {
     return c
   }
 
+  /** Chamado a cada GET, antes de responder (o teste muda o servidor no meio do sync). */
+  onGet: ((path: string) => void | Promise<void>) | null = null
+
   async get<T>(path: string): Promise<T> {
+    await this.onGet?.(path)
     if (this.offline) throw new SyncNetworkError('offline')
     this.calls.push(`GET ${path}`)
+    const wait = this.delays.find((d) => path.startsWith(d.prefix))
+    if (wait) await new Promise((r) => setTimeout(r, wait.ms))
+    if (this.offline) throw new SyncNetworkError('offline')
     const u = new URL(`http://x${path}`)
     if (u.pathname === '/api/v1/sync/changes') {
       const since = Number(u.searchParams.get('since') ?? 0)
@@ -87,12 +100,41 @@ export class FakeSync implements EngineHttp {
       } as T
     }
     if (u.pathname === '/api/v1/records') {
-      const after = Number(u.searchParams.get('after') ?? 0)
-      const limit = Number(u.searchParams.get('limit') ?? 500)
-      const scope = u.searchParams.get('scope')
-      const all = [...this.records.values()]
-        .filter((r) => !r.deleted && r.seq > after && (scope == null || r.scope === scope))
-        .sort((a, b) => a.seq - b.seq)
+      const q = u.searchParams
+      const limit = Number(q.get('limit') ?? 500)
+      const scope = q.get('scope')
+      const type = q.get('type')
+      const live = [...this.records.values()].filter(
+        (r) =>
+          !r.deleted && (scope == null || r.scope === scope) && (type == null || r.type === type)
+      )
+      // 1.22.0 (§6.7): `order` só `asc`/`desc` exatos; desc sem `after` (nem `after=0`); `before`
+      // só com desc e não negativo
+      const order = this.legacyRecords ? null : q.get('order')
+      if (order !== null && order !== 'asc' && order !== 'desc')
+        this.err(400, 'invalid_request', { field: 'order' })
+      if (order === 'desc') {
+        if (q.has('after')) this.err(400, 'invalid_request', { field: 'after' })
+        const b = q.get('before')
+        const before = b === null ? null : Number(b)
+        if (before !== null && (!Number.isInteger(before) || before < 0))
+          this.err(400, 'invalid_request', { field: 'before' })
+        const all = live
+          .filter((r) => before === null || r.seq < before)
+          .sort((a, b2) => b2.seq - a.seq)
+        const page = all.slice(0, Math.max(1, limit))
+        return {
+          records: page.map((r) => this.view(r, true)),
+          next: page.length ? page[page.length - 1].seq : (before ?? 0),
+          has_more: all.length > page.length,
+          head: this.seq,
+          order: 'desc'
+        } as T
+      }
+      if (!this.legacyRecords && q.has('before'))
+        this.err(400, 'invalid_request', { field: 'before' })
+      const after = Number(q.get('after') ?? 0)
+      const all = live.filter((r) => r.seq > after).sort((a, b) => a.seq - b.seq)
       const page = all.slice(0, limit)
       return {
         records: page.map((r) => this.view(r, true)),

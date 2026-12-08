@@ -24,11 +24,30 @@
 // - parada manual (protocolo 1.21.0, @shared/interrupted — = desktop): o aviso "[Interrompido
 //   manualmente pelo usuário]" no começo da mensagem do usuário seguinte ao trecho interrompido e
 //   sem o marcador da parada antes do texto, só na cópia (`sentMessages`).
+// - troca de modelo e falha do provedor (protocolo 1.23.0, @shared/modelNotices — = desktop): o aviso
+//   de troca antes de cada resposta de outro par (e da chamada em curso — `callPair`; a compactação
+//   passa `noCurrentSwitch`) e o de falha (erro com `meta.failure`) na mensagem do usuário seguinte,
+//   só na cópia (`sentMessages`); numa troca no meio do turno, texto do usuário DEPOIS dos resultados.
+// - shell em segundo plano (protocolo 1.24.0, @shared/shellJobs — = desktop): chamadas antigas de
+//   `process_*` no histórico vão com os nomes novos (`process_start` → `shell` com `background`), só
+//   na cópia (`sanitizeHistory`); as mensagens `shell-done` vão como mensagem do usuário.
+// - subagente isolado num worktree (protocolo 1.25.0, §4.3.6): o celular não tem git — o
+//   `delegate_task` vai sem o parâmetro `worktree` (`mobileDelegateTask`) e `subagent_changes` nunca
+//   é oferecida (não está em `MOBILE_TOOLS`).
 // É o módulo que o shim `src/vendor/desktop/agent/request.ts` reexporta (BuiltRequest, maskRequest,
 // modelInfoFor para llm.ts / smartApprove.ts vendorados).
 import { DEFAULT_APP_SIGNATURE, resolveAppSignatureHeaders } from '@shared/appSignatures'
 import { activeHistory, isDisplayOnly } from '@shared/context'
 import { INTERRUPT_NOTICE, interruptPending, withInterruptNotices } from '@shared/interrupted'
+import {
+  failureNoticesAhead,
+  modelSwitchTargets,
+  withFailureNotices,
+  withModelSwitchNotices,
+  type RequestedId
+} from '@shared/modelNotices'
+import { modelNameFor, providerNameFor, type ModelPair } from '@shared/models'
+import { legacyShellCall } from '@shared/shellJobs'
 import { withOpenFiles } from '@shared/openFile'
 import { withCallNotes } from '@shared/voiceCallMarks'
 import { withoutCallAudioTags } from '@shared/audioTags'
@@ -83,6 +102,7 @@ import {
 import { expandAttachments, hoistToolMedia, type AttachmentReader } from './attachments'
 import { LOCATION_TOOLS } from '@/location/service'
 import { cachedModelInfo } from './providers'
+import { modelNameOf } from './modelNames'
 import { subagentParams } from '@shared/delegate'
 
 export interface BuiltRequest {
@@ -124,8 +144,10 @@ export { buildHeaders, chatCompletionsUrl }
 /**
  * Tools que o celular executa (habilitáveis no chat): conversacionais, subagentes, entre chats,
  * read_history e as só do celular (localização). As de memória entram pela config de memória (não
- * por enabledTools). As só do computador (@shared/deviceTools — arquivos, shell, processos; skills
- * por `config.skills`) nunca: o celular hospeda esses chats sem elas (§4.3.6, §8.9).
+ * por enabledTools). As só do computador (@shared/deviceTools — arquivos, `shell` e os comandos em
+ * segundo plano `shell_logs`/`shell_list`/`shell_stop` desde 1.24.0, antes `process_*`; skills por
+ * `config.skills`) nunca: o celular hospeda esses chats sem elas (§4.3.6, §8.9). `subagent_changes`
+ * (1.25.0, só no computador — vem com o delegate_task de lá) também não.
  */
 export const MOBILE_TOOLS: readonly ToolName[] = [
   'web_search',
@@ -400,6 +422,34 @@ function mobileBrowseUrl(providerNames: string[]): ToolDefinition {
   }
 }
 
+/**
+ * `delegate_task` no celular (protocolo 1.25.0, §4.3.6 "Subagente isolado num worktree"): sem git, o
+ * parâmetro `worktree` não existe aqui — sai do esquema, e da descrição sai a frase que o explica
+ * (e a `subagent_changes`, que o celular não oferece). Se o modelo o mandar mesmo assim, o runner o
+ * ignora (o subagente roda como sempre). O resto (texto e parâmetros) = o do computador.
+ */
+export function mobileDelegateTask(providerNames: string[]): ToolDefinition {
+  const base = toolDefinitionFor('delegate_task', providerNames)
+  const params = base.function.parameters
+  const { worktree: _w, ...properties } = params.properties ?? {}
+  void _w
+  return {
+    ...base,
+    function: {
+      ...base.function,
+      description: base.function.description.replace(
+        /;\s*se dois ou mais [^;]*?\bworktree\b[\s\S]*?subagent_changes\)/,
+        ''
+      ),
+      parameters: {
+        ...params,
+        properties,
+        ...(params.required ? { required: params.required.filter((r) => r !== 'worktree') } : {})
+      }
+    }
+  }
+}
+
 export function toolDefinitions(
   names: ToolName[],
   providerNames: string[] = providerNamesSource()
@@ -407,7 +457,11 @@ export function toolDefinitions(
   return names.map(
     (n) =>
       locationSource?.definition(n) ??
-      (n === 'browse_url' ? mobileBrowseUrl(providerNames) : toolDefinitionFor(n, providerNames))
+      (n === 'browse_url'
+        ? mobileBrowseUrl(providerNames)
+        : n === 'delegate_task'
+          ? mobileDelegateTask(providerNames)
+          : toolDefinitionFor(n, providerNames))
   )
 }
 
@@ -466,14 +520,60 @@ export function toolsPlan(
  * Parada manual (@shared/interrupted, 1.21.0): o aviso "[Interrompido manualmente pelo usuário]" no
  * começo da mensagem do usuário seguinte ao trecho interrompido (o marcador e a resposta vazia
  * interrompida não vão).
+ * 1.23.0 (@shared/modelNotices — = desktop): o aviso de troca de modelo logo antes de cada resposta
+ * de outro par (e da chamada em curso — `notices.current`) e os avisos de falha do provedor (erro com
+ * `meta.failure`) na mensagem do usuário seguinte. Ordem: falhas, interrupção, troca, notas da
+ * chamada, conteúdo (o arquivo selecionado no fim) — cada passo põe o seu na frente do anterior.
+ * Mensagens `shell-done` (1.24.0, de um chat que o computador hospedou) não são só de exibição: vão
+ * como mensagem do usuário.
  */
-const sentMessages = (history: StoredMessage[], keepCallTags = false): StoredMessage[] => {
+export const sentMessages = (
+  history: StoredMessage[],
+  keepCallTags = false,
+  notices: SentNoticeOptions = {}
+): StoredMessage[] => {
   const active = activeHistory(history)
-  const sent = withInterruptNotices(
-    withCallNotes(active).filter((m) => !isDisplayOnly(m.meta)),
-    interruptedBeforeBoundary(history, active)
+  const switched = withModelSwitchNotices(withCallNotes(active), history, {
+    current: notices.current,
+    requested: requestedSource
+  })
+  // falhas: pelo caminho com a mensagem do aviso de troca no meio do turno (ela é a 1ª do usuário
+  // depois de um erro entre os resultados de tool e a resposta do modelo novo)
+  const sent = withFailureNotices(
+    withInterruptNotices(
+      switched.filter((m) => !isDisplayOnly(m.meta)),
+      interruptedBeforeBoundary(history, active)
+    ),
+    [...history.slice(0, history.length - active.length), ...switched]
   )
   return withOpenFiles(keepCallTags ? sent : withoutCallAudioTags(sent))
+}
+
+/** Avisos derivados da 1.23.0 na cópia (@shared/modelNotices). */
+export interface SentNoticeOptions {
+  /** O par da chamada em curso (id PEDIDO): aviso de troca se ele difere da última resposta. */
+  current?: ModelPair | null
+}
+
+/**
+ * Id PEDIDO de uma resposta gravada (o `model` gravado é o que o provedor respondeu — apelido ou
+ * snapshot): o runner lembra em memória para o texto do aviso de troca ser o mesmo antes e depois de
+ * a resposta ser gravada (= desktop). Padrão: nada (usa o gravado).
+ */
+let requestedSource: RequestedId = () => undefined
+export function setRequestedIdSource(fn: RequestedId): void {
+  requestedSource = fn
+}
+
+/**
+ * O par (id PEDIDO, nome, provedor) de uma chamada — o mesmo que o runner grava na resposta
+ * (`modelMeta`: o nome pelas listas /models já buscadas aqui — `modelNameOf`), para a comparação e o
+ * texto do aviso de troca (1.23.0) não mudarem depois de a resposta ser gravada.
+ */
+export function callPair(provider: Pick<Provider, 'id' | 'name'>, model: string): ModelPair {
+  const name = modelNameFor(model, modelNameOf(provider.id, model))
+  const pname = providerNameFor(provider.name)
+  return { model, ...(name ? { modelName: name } : {}), ...(pname ? { providerName: pname } : {}) }
 }
 
 /**
@@ -607,9 +707,10 @@ export function sentHistory(
   kind: ProviderKind,
   keepNative: boolean,
   noReplay?: ReadonlySet<string>,
-  keepCallTags = false
+  keepCallTags = false,
+  notices: SentNoticeOptions = {}
 ): ApiMessage[] {
-  const stored = sentMessages(history, keepCallTags).map((m) =>
+  const stored = sentMessages(history, keepCallTags, notices).map((m) =>
     noReplay?.has(m.id) && m.message.role === 'assistant' && m.message.native
       ? { ...m, message: { ...m.message, native: undefined } }
       : m
@@ -639,7 +740,12 @@ export function parseExtraBody(extra: string | undefined): Record<string, unknow
  * Igual ao desktop: tool órfã fora, tool_call sem resposta ganha placeholder, reasoning só no
  * OpenRouter; `native` (blocos do provedor, 1.12.0) só com `keepNative` (modo de busca nativa — quem
  * monta confere o reenvio em prepareNativeReplay), nunca para outro formato de API; chamadas antigas
- * de `search_tool` vão como `tool_search` (o nome novo — só na cópia; o histórico salvo não muda).
+ * de `search_tool` vão como `tool_search` (o nome novo — só na cópia; o histórico salvo não muda);
+ * chamadas antigas das tools de processos (protocolo 1.24.0, §4.3.6 — um chat que o computador
+ * hospedou) vão com os nomes novos: `process_start {command, name?, wait_for?, timeout_s?}` →
+ * `shell {command, background: true, name?, wait_for?}`, as outras só pelo nome
+ * (@shared/shellJobs → legacyShellCall); a resposta convertida perde o `native` (os blocos do
+ * provedor têm os nomes antigos — vai pela conversão normal). = desktop.
  */
 export function sanitizeHistory(
   messages: ApiMessage[],
@@ -679,6 +785,17 @@ export function sanitizeHistory(
         const { native: _n, ...rest } = a
         void _n
         a = rest
+      }
+      if (a.tool_calls?.some((t) => legacyShellCall(t.function.name, t.function.arguments))) {
+        const { native: _n, ...rest } = a
+        void _n
+        a = {
+          ...rest,
+          tool_calls: rest.tool_calls!.map((t) => {
+            const legacy = legacyShellCall(t.function.name, t.function.arguments)
+            return legacy ? { ...t, function: { ...t.function, ...legacy } } : t
+          })
+        }
       }
       if (a.tool_calls?.some((t) => wireToolName(t.function.name) !== t.function.name)) {
         a = {
@@ -763,6 +880,12 @@ export interface BuildOptions {
   replay?: boolean
   /** Ids de mensagens cujo `native` não é mais reenviado nesta sessão (recusado antes). */
   noReplay?: ReadonlySet<string>
+  /**
+   * Protocolo 1.23.0 (§4.3.8): sem o aviso de troca de modelo da CHAMADA EM CURSO (o pedido de
+   * resumo da compactação não é resposta da conversa) — = desktop. Os avisos dos pontos de troca
+   * gravados e os de falha continuam.
+   */
+  noCurrentSwitch?: boolean
 }
 
 /**
@@ -773,7 +896,10 @@ export interface BuildOptions {
  * por último, os blocos nativos das respostas anteriores são reenviados (mesmo canal e ainda batendo
  * com o texto) e uma adiada usada no histórico sem a descoberta junto vai carregada; o OpenRouter vai
  * para `{baseUrl}/messages` (Messages API, Bearer). `options` = as opções ou só o `env` (a
- * compactação vendorada repassa `env` e, depois, as opções da busca nativa em `more`).
+ * compactação vendorada repassa `env` e, depois, as opções da busca nativa e o `noCurrentSwitch` em
+ * `more`). Avisos da 1.23.0 (= desktop): o da troca da chamada em curso (`callPair` do provedor e do
+ * modelo desta request, salvo `noCurrentSwitch`) e os de falha, na cópia (`sentMessages`); nas notas
+ * da prévia, o que ainda vai na próxima mensagem.
  */
 export function buildRequest(
   chat: Chat,
@@ -802,11 +928,18 @@ export function buildRequest(
   const mode = plan.mode
   const native = isNativeMode(mode)
 
+  // aviso de troca da chamada em curso (1.23.0): o par desta chamada contra a última resposta
+  const current = opts.noCurrentSwitch ? null : callPair(provider, session.model)
+  const switchAfterTools =
+    !!current &&
+    [...modelSwitchTargets(history, { current, requested: requestedSource }).values()].some(
+      (t) => t.at === 'after-tools' && !t.before
+    )
   // reenvio dos blocos nativos (mesmo provedor/API/modelo, ainda batendo com o texto; referências
   // só às tools que ESTE aparelho manda) e as adiadas já usadas sem a descoberta → carregadas
   const nd = nativeDeferral(
     plan,
-    sentHistory(history, kind, native, opts.noReplay, callTagsActive(chat, session)),
+    sentHistory(history, kind, native, opts.noReplay, callTagsActive(chat, session), { current }),
     opts.replay === false ? null : { providerId: provider.id, model: session.model }
   )
   const hist = nd.messages
@@ -845,11 +978,21 @@ export function buildRequest(
   const notes = [
     ...toolSearchNotes(toolSearch, plan.full.length),
     ...support.notes,
-    ...(interruptNoticeAhead(history)
-      ? [
-          `A última resposta foi interrompida por você: a sua próxima mensagem vai ao modelo com "${INTERRUPT_NOTICE}" no começo.`
-        ]
-      : [])
+    // aviso de troca da chamada em curso numa mensagem nova depois dos resultados de tool: os
+    // avisos pendentes (interrupção, falha) já vão nela — nada fica para a próxima mensagem
+    ...(switchAfterTools
+      ? []
+      : [
+          ...(interruptNoticeAhead(history)
+            ? [
+                `A última resposta foi interrompida por você: a sua próxima mensagem vai ao modelo com "${INTERRUPT_NOTICE}" no começo.`
+              ]
+            : []),
+          ...failureNoticesAhead(history).map(
+            (n) =>
+              `A última chamada falhou: a sua próxima mensagem vai ao modelo com "${n}" no começo.`
+          )
+        ])
   ]
   const extras = { ...(notes.length ? { notes } : {}), toolSearch }
 

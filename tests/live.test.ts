@@ -737,6 +737,8 @@ describe('visualizador ao vivo pelo relé (fluxo completo)', () => {
     svc.open(chatId)
     await until(() => svc.history(chatId)?.phase === 'ready', 3000, 'histórico')
     const h = svc.history(chatId)!
+    // mais novas primeiro (1.22.0): a 1ª página já mostra; o resto vem em segundo plano
+    await until(() => h.sessionComplete(`${chatId}-main`), 3000, 'anteriores')
     expect(h.loaded!.messages.get(`${chatId}-main`)!.length).toBe(5)
     // 5 mensagens em páginas de 3
     expect(

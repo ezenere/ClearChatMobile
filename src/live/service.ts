@@ -370,6 +370,11 @@ export class LiveService {
     void this.history(chatId)?.ensureSession(sessionId)
   }
 
+  /** "Tentar de novo" no aviso das mensagens anteriores (segundo plano, §23.5 passo 2). */
+  retryOlder(chatId: string, sessionId: string): void {
+    this.history(chatId)?.retryOlder(sessionId)
+  }
+
   /** "Tentar de novo" na tela. */
   retry(chatId: string): void {
     const h = this.history(chatId)

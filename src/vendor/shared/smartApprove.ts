@@ -88,7 +88,7 @@ export const SMART_APPROVE_PLACEHOLDERS: { key: string; desc: string }[] = [
   { key: 'args', desc: 'argumentos da chamada (JSON formatado)' },
   {
     key: 'commands',
-    desc: 'shell/process_start: a decomposição do comando (ssh, sudo, bash -c… desmontados, com o contexto); vazio nas outras tools'
+    desc: 'shell: a decomposição do comando (ssh, sudo, bash -c… desmontados, com o contexto); vazio nas outras tools'
   },
   {
     key: 'user_goal',
@@ -488,7 +488,7 @@ export interface JudgeContext {
 }
 
 /**
- * `{{commands}}`: decomposição do comando de shell/process_start (o que o modo Listas avalia — ver
+ * `{{commands}}`: decomposição do comando do `shell` (o que o modo Listas avalia — ver
  * describeShell), para o juiz ver os comandos remotos/sob sudo/no container e não só `ssh`. Com a
  * avaliação das listas (`check`), cada item vem marcado "already allowed" (whitelist, só contexto)
  * ou "TO DECIDE" (checkBlock). Outras tools (ou comando vazio): "".
@@ -499,7 +499,7 @@ export function commandsBlock(
   check?: ApprovalCheck,
   judgeIdx?: number[]
 ): string {
-  if (tool !== 'shell' && tool !== 'process_start') return ''
+  if (tool !== 'shell') return ''
   if (check && judgeIdx) return checkBlock(check, judgeIdx)
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   const cmd = typeof a.command === 'string' ? a.command : ''
@@ -617,7 +617,7 @@ export function argsSummary(tool: string, args: unknown): string {
   const main =
     tool === 'shell' || tool === 'bash' || tool === 'process_start'
       ? pick('command') + (tool === 'process_start' && pick('cwd') ? ` (cwd ${pick('cwd')})` : '')
-      : tool === 'process_stop'
+      : tool === 'shell_stop' || tool === 'process_stop'
         ? pick('id')
         : tool === 'web_search'
           ? pick('query')
@@ -625,7 +625,9 @@ export function argsSummary(tool: string, args: unknown): string {
             ? pick('url')
             : tool === 'write_file' || tool === 'edit_file'
               ? pick('path')
-              : ''
+              : tool === 'subagent_changes'
+                ? `${pick('action')} ${pick('id')}`.trim()
+                : ''
   const s = main || JSON.stringify(a)
   const flat = s.replace(/\s+/g, ' ').trim()
   return flat.length > 160 ? `${flat.slice(0, 160)}…` : flat

@@ -344,7 +344,8 @@ export function createHostStack(d: HostStackDeps): HostStack {
     timing: d.timing,
     divergence: () => divergence,
     localOnly: d.localOnly,
-    ensureAttachment: (file) => d.files.ensure(file)
+    ensureAttachment: (file) => d.files.ensure(file),
+    incomplete: (chatId) => d.engine.isIncomplete(chatId)
   })
   const divergence = new DivergenceService({
     store: d.store,

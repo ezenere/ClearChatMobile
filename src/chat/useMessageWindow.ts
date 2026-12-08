@@ -7,6 +7,11 @@
 // abaixo até o fim e, lá, preso ao fim, desmonta as de cima. Os dados continuam todos no store — isto
 // limita o que vira célula, o tamanho da rolagem e o que precisa ser medido.
 //
+// A janela é presa à CHAVE da linha do topo (`anchorWindow`), não ao índice: linhas que entram acima
+// dela (o histórico chegando das mais novas para as mais antigas, protocolo 1.22.0) ficam fora da
+// janela e a tela não mexe — montam ao rolar até o topo, como as outras. Ela se fixa já com a 1ª
+// página (`ready`).
+//
 // Cada troca mexe numa ponta só (`windowSteps`): trocar as duas juntas pode desmontar a linha que o
 // FlashList usa de âncora e a tela saltaria. Montar ACIMA precisa da correção de posição, que no
 // Android se perde no meio de um arremesso: monta na hora com o dedo na tela e, no arremesso, assim
@@ -67,7 +72,7 @@ import {
   type SendRef
 } from './follow'
 import { createSpacerStore, FollowSpacer } from './FollowSpacer'
-import { growDown, growUp, shrinkBottom, shrinkTop } from './windowSteps'
+import { anchorWindow, growDown, growUp, shrinkBottom, shrinkTop, windowTop } from './windowSteps'
 import type { Row } from './viewModel'
 
 /** Folga montada acima/abaixo da tela (dp): menos que isso, monta mais daquele lado. */
@@ -162,11 +167,23 @@ export function useMessageWindow(
   tail: readonly Row[]
 ): MessageWindow {
   const total = rows.length
-  const [state, setState] = useState<{ key: string; w: MsgWindow } | null>(null)
+  /** A janela e a chave da linha do topo quando ela foi feita (a âncora). */
+  const [state, setState] = useState<{ key: string; w: MsgWindow; top: string | null } | null>(null)
   // a janela se fixa na 1ª vez em que a sessão tem mensagens: as que chegarem depois entram no fim
-  // sem empurrar as de cima para fora (só o encolher, lá embaixo, as tira)
-  if (ready && total > 0 && state?.key !== key) setState({ key, w: initialWindow(total, hidden) })
-  const win = state?.key === key ? state.w : initialWindow(total, hidden)
+  // sem empurrar as de cima para fora (só o encolher, lá embaixo, as tira); as que chegarem acima
+  // ficam fora dela (a âncora)
+  if (ready && total > 0 && state?.key !== key) {
+    const w0 = initialWindow(total, hidden)
+    setState({ key, w: w0, top: windowTop(w0, rows, hidden) })
+  }
+  // mesma referência enquanto nada acima da janela muda (a lista não recalcula à toa)
+  const win = useMemo(
+    () =>
+      state?.key === key
+        ? anchorWindow(state.w, state.top, rows, hidden)
+        : initialWindow(total, hidden),
+    [state, key, rows, hidden, total]
+  )
   const r = resolveWindow(win, total, hidden)
   const [atBottomRaw, setAtBottom] = useState(true)
   const atBottom = atBottomRaw && r.attached
@@ -501,7 +518,7 @@ export function useMessageWindow(
   const set = (w: MsgWindow): void => {
     const c = cur.current
     if (w === c.win) return
-    setState({ key: c.key, w })
+    setState({ key: c.key, w, top: windowTop(w, c.rows, c.hidden) })
   }
   /**
    * Desmontar em cima: só preso, com a tela no fim de verdade (sem espaço reservado, sem envio
@@ -617,6 +634,18 @@ export function useMessageWindow(
     if (idle.current) clearTimeout(idle.current)
     idle.current = setTimeout(check, IDLE_MS)
   }
+  const laterRef = useRef(later)
+  useLayoutEffect(() => {
+    laterRef.current = later
+  })
+  // entraram linhas acima da janela (o histórico chegando em segundo plano, a âncora andou): com o
+  // topo do que está montado na tela, monta acima com a lista parada (como ao rolar até lá); longe
+  // do topo nada muda — montam quando você chegar
+  const topIndex = r.start
+  useEffect(() => {
+    const { y, viewport } = m.current
+    if (viewport > 0 && y < viewport) laterRef.current()
+  }, [topIndex])
 
   // ---------------- gestos ----------------
 
@@ -730,7 +759,8 @@ export function useMessageWindow(
     if (!r.attached) {
       // janela lá atrás: remonta a última página; o acompanhamento (fica no fim) leva a tela até lá
       fs.animUntil = 0
-      setState({ key, w: initialWindow(total, hidden) })
+      const w0 = initialWindow(total, hidden)
+      setState({ key, w: w0, top: windowTop(w0, rows, hidden) })
       requestAnimationFrame(() => endNow(false))
       return
     }
@@ -764,7 +794,10 @@ export function useMessageWindow(
     // a conversa passa a ficar no topo (o espaço reservado é que preenche a tela)
     setTopKey(c.key)
     // lendo lá atrás: a sua mensagem e a resposta aparecem na última página
-    if (!c.r.attached) setState({ key: c.key, w: initialWindow(c.total, c.hidden) })
+    if (!c.r.attached) {
+      const w0 = initialWindow(c.total, c.hidden)
+      setState({ key: c.key, w: w0, top: windowTop(w0, c.rows, c.hidden) })
+    }
   }, [spacerStore])
 
   return {

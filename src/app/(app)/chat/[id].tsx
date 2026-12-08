@@ -9,7 +9,7 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApprovalItemDecision } from '@shared/approvalPolicy'
@@ -28,6 +28,9 @@ import { MessageRow, RowCtx, type RowContext, type RowLive } from '@/chat/Messag
 import { lastTypedKey } from '@/chat/follow'
 import { railPlanWindow } from '@/chat/rail'
 import { useMessageWindow } from '@/chat/useMessageWindow'
+import { useOlderHeader } from '@/chat/OlderHeader'
+import { SessionTabBar } from '@/chat/SessionTabBar'
+import { sessionActivity, sessionTabs } from '@/chat/sessionTabs'
 import { openHostPath } from '@/chat/chatPaths'
 import { draftThinking } from '@/chat/reasoningUi'
 import { openFileStore, useOpenFileSelection } from '@/chat/openFileStore'
@@ -39,6 +42,7 @@ import {
   buildSessionView,
   localSelectFor,
   mainSession,
+  PARTIAL_VERSION_NOTE,
   sessionLabel,
   type LocalSel,
   type Row
@@ -48,7 +52,7 @@ import { store, useChat, useNow } from '@/data/react'
 import { BUSY_STATUS, liveStatus } from '@/remote/mirror'
 import { remote, useRemoteNotices } from '@/remote/react'
 import { chatActions, host, hostStack, onHostNotice, useChatRuntime } from '@/host/react'
-import { HostError } from '@/host/host'
+import { HostError, INCOMPLETE_HOST_TEXT } from '@/host/host'
 import { localToolsTakeoverText } from '@/host/policy'
 import { takeoverWarnsLocalTools } from '@shared/sync'
 import type { DivergenceDetails } from '@/host/divergence'
@@ -132,6 +136,8 @@ export default function ChatScreen() {
   const [sessionId, setSessionId] = useState<string | null>(sessionParam ?? null)
   const [localSel, setLocalSel] = useState<LocalSel | null>(null)
   const [showOld, setShowOld] = useState(true)
+  /** "Mais antigos" das abas aberto/fechado à mão (null = aberto só com a aba aberta lá). */
+  const [oldTabs, setOldTabs] = useState<boolean | null>(null)
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -179,17 +185,41 @@ export default function ChatScreen() {
     )
   }, [loaded, sessions, sessionId])
 
+  // chat incompleto (1.22.0, §7.3): o fim veio à parte e o resto chega pelo feed — histórico parcial
+  // (sem seletor nem ações de versão) e este aparelho não o hospeda
+  const partial = !!loaded?.partial
   const view = useMemo(
     () =>
       loaded && session
-        ? buildSessionView({ ...loaded, sessions }, session, localSel, showOld)
+        ? buildSessionView({ ...loaded, sessions }, session, localSel, showOld, partial)
         : null,
-    [loaded, sessions, session, localSel, showOld]
+    [loaded, sessions, session, localSel, showOld, partial]
   )
 
   const windowOpen = !!state?.window
   const status = session ? liveStatus(session, live, windowOpen) : 'idle'
   const busy = BUSY_STATUS.has(status)
+  const sessionBusy = useCallback(
+    (s: Session) => BUSY_STATUS.has(liveStatus(s, live, windowOpen)),
+    [live, windowOpen]
+  )
+  // abas: a principal, os subagentes do mais recente ao mais antigo (a última mensagem da sessão e
+  // dos descendentes, do cache local) e os parados há mais de 24 h em "Mais antigos"
+  const activityBySession = useMemo(
+    () => (loaded ? sessionActivity(loaded.messages) : {}),
+    [loaded]
+  )
+  const tabs = useMemo(
+    () => sessionTabs(sessions, activityBySession, now, sessionBusy, session?.id ?? null, oldTabs),
+    [sessions, activityBySession, now, sessionBusy, session, oldTabs]
+  )
+  // as sessões do chat já chegaram inteiras: um `subSessionId` que não está nelas foi apagado (1.25.0)
+  const sessionIds = useMemo(() => new Set(sessions.map((s) => s.id)), [sessions])
+  const sessionGone = useMemo(
+    () =>
+      partial || loaded?.fetching ? undefined : (sid: string): boolean => !sessionIds.has(sid),
+    [partial, loaded, sessionIds]
+  )
   // a bolinha do cabeçalho: o estado do CHAT (todas as sessões + pedidos abertos), não a conexão
   const activity = activityOf(
     sessions.map((s) => liveStatus(s, live, windowOpen)),
@@ -295,10 +325,21 @@ export default function ChatScreen() {
             // chamada de voz neste aparelho: o chat esmaece o que ainda não foi falado
             voiceFollow: voice.call.follow,
             // caminhos citados: só com os arquivos do host ao alcance (controle remoto)
-            ...(remoteOn ? { onOpenPath: openPath } : {})
+            ...(remoteOn ? { onOpenPath: openPath } : {}),
+            ...(sessionGone ? { sessionGone } : {})
           }
         : null,
-    [view, now, onSelectBranch, onOpenSession, chatTitleOf, rowLive, remoteOn, openPath]
+    [
+      view,
+      now,
+      onSelectBranch,
+      onOpenSession,
+      chatTitleOf,
+      rowLive,
+      remoteOn,
+      openPath,
+      sessionGone
+    ]
   )
   // a lista redesenha as células na troca de tema (DESIGN §2.1)
 
@@ -319,9 +360,20 @@ export default function ChatScreen() {
   }, [sending, draft, clock, sid, typedKey])
   // janela de mensagens (= desktop): só as últimas linhas vão para a lista; o resto monta ao rolar.
   // A rolagem acompanha a resposta e o envio leva a sua mensagem ao topo (src/chat/follow.ts).
-  const mw = useMessageWindow(sid, view?.rows ?? NO_ROWS, view?.hiddenRows ?? 0, !!view, list, tail)
+  // a janela se fixa com o que já está aqui — no 1º sync, depois que o fim do chat chegou (antes disso
+  // o cache pode ter só o começo dele, vindo do feed)
+  const mw = useMessageWindow(
+    sid,
+    view?.rows ?? NO_ROWS,
+    view?.hiddenRows ?? 0,
+    !!view && !loaded?.fetching,
+    list,
+    tail
+  )
   const attached = mw.r.attached
   const onSent = mw.sent
+  // "Carregando as mensagens anteriores…" no topo da lista (altura fixa: ver OlderHeader)
+  const olderHeader = useOlderHeader(sid, partial, mw.r.start === 0, null, undefined)
   // a lista redesenha as células na troca de tema (DESIGN §2.1) e quando o trilho do agente muda
   // trilho do agente: o lugar de cada resposta (rodando e ainda sem rascunho: a faixa já aparece)
   const pendingCall = busy && !draft
@@ -482,11 +534,13 @@ export default function ChatScreen() {
                   ? 'Pensando…'
                   : 'Trabalhando…'
   const sessionError = live?.errors[sid]
+  // executado aqui e incompleto: nada roda nem muda até o resto chegar (o host do celular recusa)
+  const localBlocked = local && partial ? INCOMPLETE_HOST_TEXT : null
   const canAct = !active
     ? 'O host não está online — ações desativadas.'
     : busy
       ? 'Espere o agente terminar para mudar o conteúdo.'
-      : null
+      : localBlocked
 
   const title = loaded ? chatTitle(loaded.chat.title) : ''
   const selfDiverged = mode === 'diverged' && divergedOf(state)?.device_id === host.deviceId
@@ -662,41 +716,13 @@ export default function ChatScreen() {
       {header}
       <View style={st.sheet}>
         {sessions.length > 1 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={st.tabs}
-            contentContainerStyle={st.tabsIn}
-          >
-            {sessions.map((s) => {
-              const active = s.id === view?.session.id
-              const sBusy = BUSY_STATUS.has(liveStatus(s, live, windowOpen))
-              return (
-                <Pressable
-                  key={s.id}
-                  testID={`session-tab-${s.depth === 0 ? 'main' : s.id}`}
-                  onPress={() => onOpenSession(s.id)}
-                  style={({ pressed }) => [
-                    st.tab,
-                    active ? st.tabOn : pressed && { backgroundColor: colors.hover }
-                  ]}
-                >
-                  {sBusy ? (
-                    <ActivityIndicator size={12} color={colors.accentStrong} />
-                  ) : (
-                    <Ionicons
-                      name={s.depth === 0 ? 'chatbubble-outline' : 'git-network-outline'}
-                      size={14}
-                      color={active ? colors.fg : colors.subtle}
-                    />
-                  )}
-                  <Text style={[st.tabText, active && st.tabTextOn]} numberOfLines={1}>
-                    {sessionLabel(s)}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </ScrollView>
+          <SessionTabBar
+            tabs={tabs}
+            currentId={view?.session.id ?? null}
+            busy={sessionBusy}
+            onOpen={onOpenSession}
+            onToggleOld={setOldTabs}
+          />
         ) : null}
         <KeyboardAvoidingView
           behavior="padding"
@@ -716,9 +742,12 @@ export default function ChatScreen() {
                 extraData={listExtra}
                 initialScrollIndex={mw.data.length ? mw.data.length - 1 : undefined}
                 {...mw.listProps}
+                ListHeaderComponent={olderHeader}
                 ListEmptyComponent={
                   <View style={st.center}>
-                    <Text style={st.goneText}>Nenhuma mensagem nesta sessão.</Text>
+                    <Text style={st.goneText}>
+                      {partial ? 'Carregando o fim da conversa…' : 'Nenhuma mensagem nesta sessão.'}
+                    </Text>
                   </View>
                 }
                 renderItem={({ item }) => (
@@ -772,6 +801,7 @@ export default function ChatScreen() {
                 state={state}
                 localTools={localWarn}
                 onTakeover={() => setTakeover(true)}
+                blocked={partial ? INCOMPLETE_HOST_TEXT : null}
               />
             ) : null}
             {local && !connected ? (
@@ -881,13 +911,14 @@ export default function ChatScreen() {
                       ? 'Sem conexão — reconectando…'
                       : local && !connected && !busy
                         ? 'Sem conexão — novos turnos esperam o servidor'
-                        : null
+                        : localBlocked
                   }
                   onSend={send}
                   voiceConfig={loaded?.chat.config as Record<string, unknown> | undefined}
                   openFile={remoteOn ? openFileSel : null}
                   onClearOpenFile={() => openFileStore.clear(id)}
                   files={remoteOn ? hostFiles : null}
+                  subagent={view?.session.depth ? sessionLabel(view.session) : null}
                   onStop={() => run(() => driver.stop(id, sid))}
                   onQueueForce={(qid) => run(() => driver.queueForce(id, sid, qid))}
                   onQueueRemove={(qid) => run(() => driver.queueRemove(id, sid, qid))}
@@ -916,6 +947,7 @@ export default function ChatScreen() {
         canAct={canAct}
         canRegenerate={!!actionMsg && regen.has(actionMsg.id) && view?.session.depth === 0}
         trailingError={!!actionMsg && trailingError === actionMsg.id}
+        versionNote={view?.partial ? PARTIAL_VERSION_NOTE : null}
         onClose={() => setActionMsg(null)}
         h={handlers}
         deleteRequest={deleteMsg}
@@ -978,7 +1010,12 @@ export default function ChatScreen() {
           <SheetItem
             icon="phone-portrait-outline"
             label="Executar neste dispositivo"
-            detail={`O chat passa a rodar neste celular (sai do ${hostName}).`}
+            detail={
+              partial
+                ? INCOMPLETE_HOST_TEXT
+                : `O chat passa a rodar neste celular (sai do ${hostName}).`
+            }
+            disabled={partial}
             onPress={() => {
               setMenu(false)
               setTakeover(true)
@@ -991,7 +1028,12 @@ export default function ChatScreen() {
             <SheetItem
               icon="layers-outline"
               label="Compactar conversa…"
-              detail="Resumo do histórico, contexto usado e compactação automática."
+              detail={
+                partial
+                  ? INCOMPLETE_HOST_TEXT
+                  : 'Resumo do histórico, contexto usado e compactação automática.'
+              }
+              disabled={partial}
               onPress={() => {
                 setMenu(false)
                 setCompactSheet(true)
@@ -1330,26 +1372,6 @@ const useStyles = makeStyles((c) => ({
   titleWithSub: { fontSize: 16, lineHeight: 21 },
   sub: { color: c.subtle, fontSize: 13, lineHeight: 17 },
   localBadge: { color: c.subtle, fontSize: 13, lineHeight: 17, flexShrink: 1 },
-  // sessões (principal + subagentes): pílulas sem borda no topo da folha
-  tabs: { flexGrow: 0 },
-  tabsIn: {
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xs
-  },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    maxWidth: 220,
-    height: 32,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill
-  },
-  tabOn: { backgroundColor: c.active },
-  tabText: { color: c.subtle, fontSize: 13, fontWeight: '500' },
-  tabTextOn: { color: c.fg },
   center: {
     flex: 1,
     alignItems: 'center',

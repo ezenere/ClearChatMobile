@@ -76,6 +76,7 @@ import {
   type DotTone
 } from './rail'
 import { mentionSegments, openFileLineOf, type OpenFileLine } from './chatPaths'
+import { errorView, shellDoneView } from './notices'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 
 export interface RowContext {
@@ -101,6 +102,12 @@ export interface RowContext {
    * o destaque (chat executado aqui não tem arquivos de host).
    */
   onOpenPath?: (path: string) => void
+  /**
+   * A sessão `id` não existe mais (protocolo 1.25.0, "Limpeza de subagentes parados" — ou apagada em
+   * outro aparelho): o passo do `delegate_task` mostra "Subagente apagado" sem o botão de abrir.
+   * Ausente = não dá para saber ainda (sessões chegando).
+   */
+  sessionGone?: (id: string) => boolean
 }
 
 export interface RowLive {
@@ -555,16 +562,48 @@ function UsageFooter({ msg }: { msg: StoredMessage }) {
   )
 }
 
-/** Erro: alerta `dangerSoft` (raio 12, sem borda), ícone 18 `danger`, texto 14 `fg`. */
-function ErrorRow({ text }: { text: string }) {
+/**
+ * Erro: alerta `dangerSoft` (raio 12, sem borda), ícone 18 `danger`, texto 14 `fg`. Falha
+ * classificada (1.23.0 — sem crédito / limite de uso): `text` é a frase curta e `detail` o erro cru,
+ * em "Erro original" (recolhido; tocar abre — = desktop).
+ */
+function ErrorRow({ text, detail }: { text: string; detail?: string | null }) {
   const st = useStyles()
   const { colors } = useTheme()
+  const [open, setOpen] = useState(false)
   return (
     <View style={st.error} testID="msg-error">
       <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-      <Text style={st.errorText} selectable>
-        {text}
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text style={st.errorText} selectable testID={detail ? 'error-failure' : undefined}>
+          {text}
+        </Text>
+        {detail ? (
+          <>
+            <Pressable
+              onPress={() => setOpen((o) => !o)}
+              hitSlop={8}
+              style={st.errorToggle}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              testID="error-raw-toggle"
+            >
+              <Ionicons
+                name="chevron-forward"
+                size={12}
+                color={colors.subtle}
+                style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}
+              />
+              <Text style={st.errorToggleText}>Erro original</Text>
+            </Pressable>
+            {open ? (
+              <Text style={st.errorRaw} selectable testID="error-raw">
+                {detail}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+      </View>
     </View>
   )
 }
@@ -792,6 +831,11 @@ function AssistantMessage({ msg, rail }: { msg: StoredMessage; rail?: CallRail }
     const live = toolLive(c, tc.id)
     const call = { id: tc.id, name: tc.function.name, arguments: tc.function.arguments }
     const tone = toolDotTone(result, live)
+    const subSession = c.childByToolCall.get(tc.id)
+    // delegate_task cujo subagente não existe mais (1.25.0): "Subagente apagado", sem abrir
+    const subId = result?.meta.subSessionId
+    const subGone =
+      tc.function.name === 'delegate_task' && !subSession && !!subId && !!c.sessionGone?.(subId)
     items.push({
       key: tc.id,
       kind: 'tool',
@@ -802,7 +846,8 @@ function AssistantMessage({ msg, rail }: { msg: StoredMessage; rail?: CallRail }
         <ToolCard
           call={call}
           result={result}
-          subSession={c.childByToolCall.get(tc.id)}
+          subSession={subSession}
+          subGone={subGone}
           chatTitle={c.chatTitle}
           onOpenSession={c.onOpenSession}
           live={live}
@@ -880,10 +925,11 @@ function CompactionCard({ msg, stale }: { msg: StoredMessage; stale: boolean }) 
 
 function ErrorMessage({ msg }: { msg: StoredMessage }) {
   const shown = useMetaShown(msg.id)
-  const text = msg.meta.error ?? contentText(msg.message.content as never) ?? ''
+  // 1.23.0: falha classificada (sem crédito / limite de uso) → a frase curta, o cru em "Erro original"
+  const { text, detail } = errorView(msg)
   return (
     <View style={{ paddingVertical: 4 }}>
-      <ErrorRow text={text || 'Erro'} />
+      <ErrorRow text={text} detail={detail} />
       {shown ? <MsgTime ts={msg.createdAt} style={{ alignSelf: 'flex-end' }} /> : null}
     </View>
   )
@@ -940,6 +986,8 @@ function CallbackCard({ msg }: { msg: StoredMessage }) {
   const body = nl === -1 ? '' : text.slice(nl + 1)
   const failed = / (falhou|foi cancelado|não concluiu)$/.test(header)
   const sub = msg.meta.subSessionId
+  // o subagente foi apagado (limpeza dos parados, 1.25.0): o resultado fica, o botão de abrir não
+  const gone = !!sub && !!c.sessionGone?.(sub)
   return (
     <View style={st.step} testID="subagent-callback">
       <StepHead
@@ -966,7 +1014,11 @@ function CallbackCard({ msg }: { msg: StoredMessage }) {
               </Text>
             )
           ) : null}
-          {sub ? (
+          {sub && gone ? (
+            <Text style={st.gone} testID="sub-gone">
+              Subagente apagado
+            </Text>
+          ) : sub ? (
             <Pressable onPress={() => c.onOpenSession(sub)} style={st.linkRow} hitSlop={6}>
               <Ionicons name="arrow-forward" size={14} color={colors.accentStrong} />
               <Text style={st.link}>Abrir subsessão</Text>
@@ -1021,6 +1073,87 @@ function ScheduleCard({ msg }: { msg: StoredMessage }) {
           </Text>
         </StepBody>
       ) : null}
+    </View>
+  )
+}
+
+/**
+ * Comando em segundo plano terminado (1.24.0, §4.3.8 — gravado pelo computador que roda o chat; =
+ * ShellDoneCard do desktop, no padrão dos cards de agendamento): como terminou (código/sinal, na cor
+ * do resultado), a duração, o id, o comando e as últimas 3 linhas da saída; tocar abre a saída do
+ * aviso inteira e o caminho do log. Sem `meta.shellJob`: o texto.
+ */
+function ShellDoneCard({ msg }: { msg: StoredMessage }) {
+  const st = useStyles()
+  const { colors } = useTheme()
+  const shown = useMetaShown(msg.id)
+  const [open, setOpen] = useState(false)
+  const v = shellDoneView(msg)
+  const j = v.job
+  const toneColor = {
+    success: colors.success,
+    subtle: colors.subtle,
+    warning: colors.warning,
+    danger: colors.danger
+  }[v.tone]
+  return (
+    <View style={st.step} testID="shell-done">
+      <StepHead
+        open={open}
+        onPress={() => setOpen((o) => !o)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        icon={
+          <Ionicons
+            name="terminal-outline"
+            size={16}
+            color={v.tone === 'danger' ? colors.danger : colors.subtle}
+          />
+        }
+        title={`Comando em segundo plano terminou${j?.name ? ` · ${j.name}` : ''}`}
+        right={open || shown ? <MsgTime ts={msg.createdAt} /> : null}
+      />
+      <StepBody>
+        {j ? (
+          <>
+            <Text style={st.shellStatus} numberOfLines={2} testID="shell-done-status">
+              <Text style={{ color: toneColor }}>{v.status}</Text>
+              {` · ${v.duration} · `}
+              <Text style={st.shellId}>{j.id}</Text>
+            </Text>
+            <Text
+              style={st.shellCmd}
+              numberOfLines={open ? undefined : 1}
+              selectable={open}
+              testID="shell-done-command"
+            >
+              $ {j.command}
+            </Text>
+            {v.output === null ? null : open ? (
+              <MonoBlock
+                label="Últimas linhas da saída"
+                text={v.output.trim() || '(sem saída)'}
+                testID="shell-done-output"
+              />
+            ) : (
+              <View style={st.shellTail}>
+                <Text style={st.shellTailText} numberOfLines={3} testID="shell-done-output">
+                  {v.tail}
+                </Text>
+              </View>
+            )}
+            {open && j.logPath ? (
+              <Text style={st.shellLog} numberOfLines={2} selectable>
+                {j.logPath}
+              </Text>
+            ) : null}
+          </>
+        ) : (
+          <Text style={st.preview} numberOfLines={open ? undefined : 3} testID="shell-done-text">
+            {v.text}
+          </Text>
+        )}
+      </StepBody>
     </View>
   )
 }
@@ -1294,6 +1427,7 @@ function MessageBody({ msg, old, rail }: { msg: StoredMessage; old: boolean; rai
   if (kind === 'voice-call') return <CallMarker msg={msg} />
   if (role === 'user' && kind === 'subagent-callback') return <CallbackCard msg={msg} />
   if (role === 'user' && kind === 'schedule') return <ScheduleCard msg={msg} />
+  if (role === 'user' && kind === 'shell-done') return <ShellDoneCard msg={msg} />
   if (
     role === 'user' &&
     (kind === 'inter-chat' || kind === 'parent-message' || isSiblingKind(kind))
@@ -1572,7 +1706,18 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: 14,
     paddingVertical: 12
   },
-  errorText: { flex: 1, color: c.fg, fontSize: 14, lineHeight: 20 },
+  errorText: { color: c.fg, fontSize: 14, lineHeight: 20 },
+  // "Erro original" (falha classificada): 12 `subtle` com o chevron que gira; o cru em mono 12 `muted`
+  errorToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    minHeight: 24,
+    marginTop: 4
+  },
+  errorToggleText: { color: c.subtle, fontSize: 12 },
+  errorRaw: { color: c.muted, fontFamily: font.mono, fontSize: 12, lineHeight: 17, marginTop: 2 },
   errorInline: { color: c.danger, fontSize: 14, lineHeight: 20 },
   // ---- passos (sem caixa)
   step: { marginVertical: 2 },
@@ -1583,6 +1728,20 @@ const useStyles = makeStyles((c) => ({
   compMeta: { flex: 1, color: c.subtle, fontSize: 12, textAlign: 'right' },
   link: { color: c.accentStrong, fontSize: 13, fontWeight: '500' },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
+  gone: { color: c.faint, fontSize: 12 },
+  // ---- comando em segundo plano terminado: metadado 12 `subtle`, comando mono, o fim da saída num
+  // bloco `control` raio 12 sem borda (= MonoBlock fechado)
+  shellStatus: { color: c.subtle, fontSize: 12, lineHeight: 17 },
+  shellId: { color: c.faint, fontFamily: font.mono },
+  shellCmd: { color: c.muted, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
+  shellTail: {
+    backgroundColor: c.control,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8
+  },
+  shellTailText: { color: c.muted, fontFamily: font.mono, fontSize: 12.5, lineHeight: 18 },
+  shellLog: { color: c.faint, fontFamily: font.mono, fontSize: 11, lineHeight: 15 },
   // ---- marcadores de sistema: centralizados, 13 `subtle`, sem linhas laterais
   marker: { paddingTop: 8, paddingBottom: 12 },
   markerRow: {

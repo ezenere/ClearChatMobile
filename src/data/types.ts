@@ -29,6 +29,8 @@ export interface RecordsPage {
   next?: number
   has_more?: boolean
   head?: number
+  /** `order=desc` atendido (servidor ≥ 1.22.0, §6.7); ausente = ordem crescente. */
+  order?: 'desc'
 }
 
 export interface PushItem {

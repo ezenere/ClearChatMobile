@@ -191,10 +191,14 @@ import { readHistoryTool } from '@vendor/desktop/tools/history'
 import { runMemoryTool } from '@vendor/desktop/tools/memory'
 import {
   delegateEmptyText,
+  delegateErrorText,
   delegateFailureText,
   listModelsTool,
-  resolveSubagentTarget
+  resolveSubagentTarget,
+  type FailureInfo
 } from '@vendor/desktop/tools/models'
+import { classifyProviderFailure } from '@shared/providerFailure'
+import { isActiveSubagent, recentActions } from '@shared/subagentList'
 import type { ChatRepo } from '@/host/repo'
 import type { MemoryService } from '@/memory/service'
 import { buildUserContent, referencedFiles, validateAttachments } from './attachments'
@@ -213,6 +217,7 @@ import {
   buildRequest,
   currentEnv,
   modelInfoFor,
+  setRequestedIdSource,
   toolsPlan,
   voiceCallContextFor,
   type BuildOptions,
@@ -370,21 +375,28 @@ interface CompactRequest {
   retry?: boolean
 }
 
+/**
+ * `failure` (protocolo 1.23.0, §4.3.8): falha classificada da chamada (sem crédito / limite de uso)
+ * + o par dela — vai na mensagem de erro e o pai de um subagente recebe só a frase (= desktop).
+ */
 type CompactionResult =
-  { kind: 'ok' } | { kind: 'skipped' } | { kind: 'aborted' } | { kind: 'error'; error: string }
+  | { kind: 'ok' }
+  | { kind: 'skipped' }
+  | { kind: 'aborted' }
+  | { kind: 'error'; error: string; failure?: FailureInfo }
 
 type TurnWait = (LoopOutcome | { kind: 'timeout' } | { kind: 'undelivered' }) & { run?: RunState }
 
 type LoopOutcome =
   | { kind: 'final'; text: string }
   | { kind: 'aborted'; partial: string }
-  | { kind: 'error'; error: string }
+  | { kind: 'error'; error: string; failure?: FailureInfo }
 
 type StepResult =
   | { kind: 'final'; text: string }
   | { kind: 'continue' }
   | { kind: 'aborted'; partial: string }
-  | { kind: 'error'; error: string; networkCancelled?: boolean }
+  | { kind: 'error'; error: string; networkCancelled?: boolean; failure?: FailureInfo }
 
 interface RunState {
   /** Respostas seguidas com `stop_reason: pause_turn` (busca do servidor pausada) — máx. 3. */
@@ -457,10 +469,58 @@ function modelMeta(
       (requested !== model ? modelNameOfProvider(pid, requested) : undefined)
   )
   const providerName = providerNameFor(provider?.name)
+  if (model !== requested) rememberRequested(providerName, model, requested)
   return {
     model,
     ...(name ? { modelName: name } : {}),
     ...(providerName ? { providerName } : {})
+  }
+}
+
+/**
+ * Id PEDIDO por (provedor, id respondido) — só memória (protocolo 1.23.0, aviso de troca; = desktop):
+ * o `model` gravado é o que o provedor respondeu (apelido resolvido, snapshot datado) e o aviso da
+ * chamada em curso só conhece o pedido; com isto o texto do aviso é o mesmo antes e depois de a
+ * resposta ser gravada (o prefixo do cache não muda) e a comparação da chamada em curso usa o id
+ * pedido. Depois de reabrir o app, até a 1ª resposta de cada modelo, vale o gravado.
+ */
+const requestedIds = new Map<string, string>()
+const requestedKey = (provider: string | undefined, responded: string): string =>
+  `${provider ?? ''}\u0000${responded}`
+function rememberRequested(
+  provider: string | undefined,
+  responded: string,
+  requested: string
+): void {
+  if (requestedIds.size > 500) requestedIds.clear()
+  requestedIds.set(requestedKey(provider, responded), requested)
+}
+setRequestedIdSource((p) =>
+  p.model ? requestedIds.get(requestedKey(p.providerName, p.model)) : undefined
+)
+
+/**
+ * Falha classificada de uma chamada (protocolo 1.23.0, §4.3.8; = desktop `failureInfo`): sem crédito
+ * na conta do provedor (`credit`) ou limite de uso de uma assinatura (`limit`), com o par da chamada
+ * que falhou (vai na mensagem de erro — o aviso da próxima request e a frase do resultado do
+ * subagente saem dela). A classificação vem do erro (`LlmHttpError` já classificado pelo corpo cru)
+ * ou do texto. O celular não tem a cota dos motores de assinatura (nem os roda): `resetsAt`/`window`
+ * só quando o próprio erro traz. Vazio = outro erro.
+ */
+function failureInfo(e: unknown, provider: Provider, requested: string): { failure?: FailureInfo } {
+  try {
+    const f =
+      e instanceof LlmHttpError && e.failure
+        ? e.failure
+        : classifyProviderFailure({
+            kind: providerKind(provider),
+            status: e instanceof LlmHttpError ? e.status : undefined,
+            text: errMsg(e)
+          })
+    if (!f) return {}
+    return { failure: { failure: f, ...modelMeta(provider, undefined, requested) } }
+  } catch {
+    return {}
   }
 }
 
@@ -645,13 +705,15 @@ export class Runner {
     return m
   }
 
-  private appendError(sessionId: string, error: string): void {
+  private appendError(sessionId: string, error: string, failure?: FailureInfo): void {
     if (!this.repo.session(sessionId)) return
     try {
       this.append(
         sessionId,
         { role: 'assistant', content: error },
-        { synthetic: true, kind: 'error', error }
+        // 1.23.0: a falha classificada vai junto com o par da chamada que falhou (o aviso da
+        // próxima request e a frase do resultado do subagente saem daqui — @shared/modelNotices)
+        { synthetic: true, kind: 'error', error, ...(failure ?? {}) }
       )
     } catch (e) {
       this.log(`appendError: ${errMsg(e)}`)
@@ -907,11 +969,11 @@ export class Runner {
         }
         if (cr.kind === 'error') {
           const error = `Falha ao compactar: ${cr.error}`
-          this.appendError(st.sessionId, error)
+          this.appendError(st.sessionId, error, cr.failure)
           this.emit({ type: 'error', sessionId: st.sessionId, error })
           if (st.compactOnly) {
             this.finish(st, 'error')
-            return { kind: 'error', error }
+            return { kind: 'error', error, ...(cr.failure ? { failure: cr.failure } : {}) }
           }
         }
         if (st.compactOnly) {
@@ -975,10 +1037,10 @@ export class Runner {
           }
         }
         this.repairTail(st.sessionId)
-        this.appendError(st.sessionId, res.error)
+        this.appendError(st.sessionId, res.error, res.failure)
         this.finish(st, 'error')
         this.emit({ type: 'error', sessionId: st.sessionId, error: res.error })
-        return res
+        return { kind: 'error', error: res.error, ...(res.failure ? { failure: res.failure } : {}) }
       }
       st.autoCompactTried = false // houve chamada bem-sucedida (usage nova)
       if (res.kind === 'continue') continue
@@ -1295,7 +1357,12 @@ export class Runner {
         }
         return { kind: 'aborted', partial: acc.content }
       }
-      return { kind: 'error', error: errMsg(r.error) }
+      // sem crédito / limite de uso (1.23.0): a mensagem de erro leva a falha classificada
+      return {
+        kind: 'error',
+        error: errMsg(r.error),
+        ...failureInfo(r.error, provider, reqSession.model)
+      }
     }
     draft.cancel()
     this.emit({ type: 'draft', sessionId: session.id, draft: null })
@@ -2900,7 +2967,8 @@ export class Runner {
             i++
             continue
           }
-          return { kind: 'error', error }
+          // sem crédito / limite de uso (1.23.0): a mensagem de erro leva a falha classificada
+          return { kind: 'error', error, ...failureInfo(e, provider, reqSession.model) }
         }
         tick.cancel()
         if (!acc.content.trim()) {
@@ -3006,6 +3074,8 @@ export class Runner {
       return { content: 'Erro: profundidade máxima de subagentes atingida.', status: 'error' }
     const task = typeof args.task === 'string' ? args.task.trim() : ''
     if (!task) return { content: 'Erro: argumento obrigatório "task" ausente.', status: 'error' }
+    // `worktree` (1.25.0, só no computador — sem git aqui): o celular não o oferece e o ignora se vier
+    // (o subagente roda como sempre — §4.3.6 "Subagente isolado num worktree")
     const background = args.background === true || args.background === 'true'
     // esforço de raciocínio só deste subagente (protocolo 1.18.0); inválido → erro legível
     const effort = parseDelegateEffort(args.reasoning_effort)
@@ -3077,7 +3147,10 @@ export class Runner {
       }
     }
     return {
-      content: note + delegateFailureText(model, outcome.error),
+      // 1.23.0: falha classificada → só a frase (sem a nota nem o HTTP cru) — = desktop
+      content: outcome.failure
+        ? delegateErrorText(model, outcome.error, outcome.failure)
+        : note + delegateFailureText(model, outcome.error),
       status: 'error',
       subSessionId: child.id
     }
@@ -3282,9 +3355,14 @@ export class Runner {
   ): Omit<ToolOutcome, 'durationMs'> {
     if (args.messages === true || args.messages === 'true')
       return this.runSiblingExchanges(session, chat, args)
+    const all = isTrue(args.all)
+    // só as sessões que existem: um `meta.subSessionId` de sessão apagada (limpeza do host, §4.3.6
+    // 1.25.0) não aparece nem com all=true
     const kids = this.children(session.id)
+    // padrão: só os ativos (@shared/subagentList — = desktop); all=true lista todos
+    const shown = all ? kids : kids.filter((k) => isActiveSubagent(k.status, this.runs.has(k.id)))
     const pm = this.repo.path(session.id)
-    const rows: SubagentRow[] = kids.map((k) => {
+    const rows: SubagentRow[] = shown.map((k) => {
       const rep = this.reports.latest(k.id)
       const toolMsg = pm.find((m) => m.message.role === 'tool' && m.meta.subSessionId === k.id)
       const background = !!toolMsg?.meta.background
@@ -3309,10 +3387,12 @@ export class Runner {
           ? undefined
           : (rep?.finishedAt ?? msgs.at(-1)?.createdAt ?? k.createdAt),
         result,
-        tail: this.sessionTail(k.id)
+        tail: this.sessionTail(k.id),
+        // as últimas ações (tool + argumento principal) no lugar de "resultado de tool (N caracteres)"
+        actions: recentActions(msgs)
       }
     })
-    let content = formatSubagentList(rows)
+    let content = formatSubagentList(rows, this.now(), { total: kids.length, all })
     if (session.depth > 0 && session.parentSessionId) {
       const sibs = this.children(session.parentSessionId).filter((s) => s.id !== session.id)
       content += `\n\n${formatSiblingList(sibs.map((s) => ({ id: s.id, title: s.title, status: s.status })))}`
@@ -3647,7 +3727,8 @@ export class Runner {
       case 'aborted':
         return out(`[O subagente ${name} foi interrompido antes de responder.]`, 'error')
       default:
-        return out(delegateFailureText(target.model, r.error), 'error')
+        // 1.23.0: falha classificada → só a frase (= desktop)
+        return out(delegateErrorText(target.model, r.error, r.failure), 'error')
     }
   }
 

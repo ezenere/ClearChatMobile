@@ -3,6 +3,9 @@
 // negada (motivo), delegate_task (tarefa + abrir subsessão), send_to_chat, questionário (perguntas e
 // respostas) e mídia devolvida (read_file de imagem/PDF). Só o passo que pede algo (aprovação,
 // pergunta pendente) ganha a moldura de aviso. Somente leitura nesta fase.
+// Protocolo 1.24.0: os nomes antigos `process_*` com o rótulo/ícone dos atuais e o `shell` em segundo
+// plano com o selo "em segundo plano · pN" (+ o `wait_for`). 1.25.0: o delegate_task cujo subagente foi
+// apagado mostra "Subagente apagado", sem o botão de abrir.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons'
 import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
@@ -10,13 +13,20 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { toolContentText } from '@shared/attachments'
 import { toolLabel } from '@/agent/toolLabels'
 import type { AskUserRecord, ContentPart, Session, StoredMessage } from '@shared/types'
-import { TOOL_ALIASES } from '@shared/types'
 import { approvalOutcome, type ApprovalOutcome } from '@vendor/renderer/approvalOutcome'
 import type { ToolRun } from '@/remote/mirror'
 import type { IconName } from '@/ui/Button'
 import { font, makeStyles, radius, useTheme, type Colors } from '@/ui/theme'
 import { FileChip, ImageThumb } from './Attachments'
-import { parseArgs, prettyJson, toolIcon, toolSummary } from './toolSummary'
+import {
+  parseArgs,
+  prettyJson,
+  shellBackgroundLabel,
+  shellBackgroundOf,
+  toolDisplayName,
+  toolIcon,
+  toolSummary
+} from './toolSummary'
 import { Collapsible, MonoBlock, RailDot } from './ui'
 import { useModelLabel } from './useModelLabel'
 
@@ -35,13 +45,15 @@ function statusOf(
   }
 }
 
-/** Resumo do cabeçalho em mono só quando é o que se copia (comando, caminho, padrão, URL). */
+/**
+ * Resumo do cabeçalho em mono só quando é o que se copia (comando, caminho, padrão, URL). Pelo nome
+ * exibido: os antigos `process_*` entram como `shell`/`shell_*`.
+ */
 const MONO_SUMMARY = new Set([
   'shell',
   'bash',
-  'process_start',
-  'process_logs',
-  'process_stop',
+  'shell_logs',
+  'shell_stop',
   'read_file',
   'write_file',
   'edit_file',
@@ -191,6 +203,7 @@ export const ToolCard = memo(function ToolCard({
   call,
   result,
   subSession,
+  subGone = false,
   chatTitle,
   onOpenSession,
   live,
@@ -200,6 +213,8 @@ export const ToolCard = memo(function ToolCard({
   result?: StoredMessage
   /** Subsessão criada por este delegate_task. */
   subSession?: Session
+  /** O subagente deste delegate_task foi apagado (a sessão não existe mais, 1.25.0). */
+  subGone?: boolean
   /** Título de outro chat (send_to_chat). */
   chatTitle?: (id: string) => string | null
   onOpenSession?: (sessionId: string) => void
@@ -215,19 +230,22 @@ export const ToolCard = memo(function ToolCard({
   // o modelo do subagente pelo nome (1.21.0)
   const subModel = useModelLabel(subSession?.model, null, subSession?.providerId)
   const args = parseArgs(call.arguments)
-  // nomes antigos (`search_tool` → `tool_search`, 1.12.0) com o rótulo/ícone do atual (= desktop)
-  const name = TOOL_ALIASES[call.name] === 'tool_search' ? 'tool_search' : call.name
+  // nomes antigos (`search_tool` → `tool_search`, 1.12.0; process_* → shell/shell_*, 1.24.0) com o
+  // rótulo/ícone do atual (= desktop); o resumo segue o nome gravado
+  const name = toolDisplayName(call.name)
   const label = toolLabel(name)
   const isDelegate = name === 'delegate_task'
   const resultText =
     result && result.message.role === 'tool' ? toolContentText(result.message.content) : ''
+  // shell que ficou em segundo plano (background, wait_for ou passou do timeout_ms): id e wait_for
+  const job = live?.streaming ? null : shellBackgroundOf(call.name, args, resultText)
   const media: ContentPart[] =
     result && result.message.role === 'tool' && Array.isArray(result.message.content)
       ? result.message.content.filter((p) => p._attachment)
       : []
   const status: Status = result ? (result.meta.toolStatus ?? 'ok') : 'pending'
   const outcome = result ? approvalOutcome(result.meta) : null
-  let sum = toolSummary(name, args)
+  let sum = toolSummary(call.name, args)
   const targetId =
     name === 'send_to_chat'
       ? (result?.meta.targetChatId ?? (typeof args?.chat_id === 'string' ? args.chat_id : ''))
@@ -388,7 +406,11 @@ export const ToolCard = memo(function ToolCard({
           ) : (
             <View style={{ flex: 1 }} />
           )}
-          {subId && onOpenSession ? (
+          {subGone ? (
+            <Text style={st.gone} testID="sub-gone">
+              Subagente apagado
+            </Text>
+          ) : subId && onOpenSession ? (
             <Pressable
               onPress={() => onOpenSession(subId)}
               style={({ pressed }) => [
@@ -402,6 +424,21 @@ export const ToolCard = memo(function ToolCard({
             </Pressable>
           ) : null}
         </View>
+      </View>
+    )
+  if (job)
+    body.push(
+      <View key="job" style={st.job} testID="shell-job">
+        <View style={st.bg}>
+          <Text style={st.bgText} testID="shell-job-label">
+            {shellBackgroundLabel(job.id)}
+          </Text>
+        </View>
+        {job.waitFor ? (
+          <Text style={st.jobWait} numberOfLines={1}>
+            aguarda <Text style={st.jobRe}>/{job.waitFor}/</Text>
+          </Text>
+        ) : null}
       </View>
     )
   if (name === 'send_to_chat')
@@ -534,6 +571,11 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: 10
   },
   bgText: { color: c.accentStrong, fontSize: 12, fontWeight: '500' },
+  gone: { flexShrink: 0, color: c.faint, fontSize: 12 },
+  // shell em segundo plano: o selo e o `wait_for` (12 `subtle`, o padrão em mono `muted`)
+  job: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, minHeight: 28 },
+  jobWait: { flexShrink: 1, color: c.subtle, fontSize: 12 },
+  jobRe: { color: c.muted, fontFamily: font.mono },
   denied: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
   deniedText: { flex: 1, color: c.danger, fontSize: 14, lineHeight: 20 },
   outcome: { gap: 6 },

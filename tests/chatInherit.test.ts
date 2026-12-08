@@ -323,7 +323,7 @@ describe('migração: tools de um tipo de aparelho (§4.3.6)', () => {
       'present_file',
       'write_file',
       'edit_file',
-      'process_start',
+      // sem o process_start: desde 1.24.0 ele é o shell com background (ligado = shell ligado)
       'process_logs',
       'process_list',
       'process_stop',

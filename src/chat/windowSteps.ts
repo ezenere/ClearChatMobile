@@ -40,3 +40,41 @@ export function shrinkTop(w: MsgWindow, total: number, hidden: number): MsgWindo
   if (r.end - r.start <= WINDOW_MAX) return w
   return { start: r.end - WINDOW_MAX, end: r.attached ? null : r.end, hidden }
 }
+
+/**
+ * Linha do topo da janela (a chave dela): é a âncora que mantém a janela nas mesmas linhas quando
+ * entram linhas ACIMA dela (histórico das mais novas para as mais antigas, protocolo 1.22.0).
+ */
+export function windowTop(
+  w: MsgWindow,
+  rows: readonly { key: string }[],
+  hidden: number
+): string | null {
+  return rows[resolveWindow(w, rows.length, hidden).start]?.key ?? null
+}
+
+/**
+ * A janela por chave, não por índice: se a linha `top` (a do topo quando a janela foi feita) mudou de
+ * índice — linhas entraram ou saíram acima dela —, os índices andam junto, e as linhas que entraram
+ * acima ficam FORA da janela (montam ao rolar até lá, como as outras). Presa ao fim continua presa.
+ * `top` que não existe mais (apagada, escondida) → a janela de sempre (só o deslocamento de `hidden`).
+ * Nada mudou → a mesma referência.
+ */
+export function anchorWindow(
+  w: MsgWindow,
+  top: string | null,
+  rows: readonly { key: string }[],
+  hidden: number
+): MsgWindow {
+  if (top === null) return w
+  const r = resolveWindow(w, rows.length, hidden)
+  if (rows[r.start]?.key === top) return w
+  const at = rows.findIndex((x) => x.key === top)
+  if (at < 0) return w
+  const delta = at - r.start
+  return {
+    start: at,
+    end: w.end === null ? null : Math.min(rows.length, Math.max(at + 1, r.end + delta)),
+    hidden
+  }
+}

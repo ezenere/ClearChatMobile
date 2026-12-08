@@ -82,6 +82,13 @@ export interface LoadedChat {
   messages: Map<string, StoredMessage[]>
   /** Registros do chat que não decifraram (não exibidos). */
   broken: number
+  /**
+   * Conteúdo ainda incompleto (protocolo 1.22.0, §7.3 "Mais novas primeiro"): o fim veio à parte e
+   * o resto chega pelo feed — a tela mostra o histórico parcial e o aparelho não hospeda.
+   */
+  partial?: boolean
+  /** A busca do fim deste chat ainda está em voo (só a tela; preenchido por `loadEffectiveChat`). */
+  fetching?: boolean
 }
 
 const SCHEMA_VERSION = 7
@@ -369,6 +376,51 @@ export class LocalStore {
 
   get cursor(): number {
     return Number(this.getMeta('cursor') ?? 0) || 0
+  }
+
+  // ---------------- chats incompletos (1.22.0, §7.3 "Mais novas primeiro") ----------------
+
+  /**
+   * Marca "incompleto" de um chat cujo fim veio à parte (`GET /records … order=desc`): o `head` do
+   * servidor quando a busca começou. Vale até o cursor do feed alcançá-lo (sobrevive a um reinício).
+   */
+  isPartial(chatId: string): boolean {
+    return this.getMeta(`partial:${chatId}`) !== null
+  }
+
+  partialHead(chatId: string): number | null {
+    const v = this.getMeta(`partial:${chatId}`)
+    return v === null ? null : Number(v) || 0
+  }
+
+  /** Marca (ou sobe) o head anotado; nunca desce. */
+  markPartial(chatId: string, head: number): void {
+    const cur = this.partialHead(chatId)
+    if (cur === null || head > cur) this.setMeta(`partial:${chatId}`, Math.max(0, Math.trunc(head)))
+  }
+
+  unmarkPartial(chatId: string): void {
+    this.setMeta(`partial:${chatId}`, null)
+  }
+
+  /** Chats marcados incompletos e o head anotado de cada um. */
+  partialChats(): { chatId: string; head: number }[] {
+    return this.sql
+      .all<{ key: string; value: string | null }>(
+        "SELECT key, value FROM meta WHERE key LIKE 'partial:%'"
+      )
+      .map((r) => ({ chatId: r.key.slice('partial:'.length), head: Number(r.value) || 0 }))
+  }
+
+  /** O feed alcançou o head anotado: tira a marca. Devolve os chats que ficaram completos. */
+  settlePartials(cursor: number): string[] {
+    const done: string[] = []
+    for (const p of this.partialChats())
+      if (cursor >= p.head) {
+        this.unmarkPartial(p.chatId)
+        done.push(p.chatId)
+      }
+    return done
   }
 
   setCursor(seq: number): void {
@@ -798,7 +850,7 @@ export class LocalStore {
       else messages.set(m.sessionId, [m])
     }
     for (const list of messages.values()) list.sort(cmpMsg)
-    return { chat, sessions, messages, broken }
+    return { chat, sessions, messages, broken, partial: this.isPartial(chatId) }
   }
 
   /** Ids das mensagens assistant do chat (controle remoto: troca o draft pela persistida). */

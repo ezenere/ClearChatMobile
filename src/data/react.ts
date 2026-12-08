@@ -85,7 +85,13 @@ export function loadEffectiveChat(chatId: string): LoadedChat | null {
   const l = store.loadChat(chatId)
   if (!l) return null
   const config = effectiveConfigOf(store, l.chat.config) as unknown as Record<string, unknown>
-  return { ...l, chat: { ...l.chat, config } }
+  // incompleto (1.22.0, §7.3): a marca do cache ou a busca do fim em voo
+  return {
+    ...l,
+    chat: { ...l.chat, config },
+    partial: engine.isIncomplete(chatId),
+    fetching: engine.tailPending(chatId)
+  }
 }
 
 /** Conteúdo de um chat (undefined = carregando; null = não existe/apagado). */
@@ -96,6 +102,8 @@ export function useChat(chatId: string): {
   const [loaded, setLoaded] = useState<LoadedChat | null | undefined>(undefined)
   const [state, setState] = useState<ChatState | null>(() => store.chatState(chatId))
   useEffect(() => {
+    // no 1º sync, o fim deste chat vem à parte (sem esperar o pull); já conta antes da 1ª leitura
+    engine.openChat(chatId)
     // carrega fora do render inicial (a tela abre na hora e mostra o "carregando")
     const t = setTimeout(() => setLoaded(loadEffectiveChat(chatId)), 0)
     let timer: ReturnType<typeof setTimeout> | null = null

@@ -7,6 +7,7 @@ import { fromB64u, hex, sha256 } from '@/crypto'
 import { account } from '@/account/native'
 import { syncKeys } from '@/data/native'
 import { remote, setDevWs } from '@/remote/native'
+import { addCardsChat } from './devCards'
 import type { DevLiveHost } from './devHost'
 import { DevLiveRelay } from './devRelay'
 import { live } from './native'
@@ -20,6 +21,8 @@ export const DEV_HOST_ID = 'dev-live-host-0000-4000-8000-000000000001'
 
 let relay: DevLiveRelay | null = null
 let host: DevLiveHost | null = null
+/** O chat da conversa longa (`big`). */
+let bigId = ''
 
 export function devLiveOn(): boolean {
   return !!relay
@@ -109,10 +112,51 @@ export async function installDevLive(): Promise<string> {
   return `host falso ligado com ${h.chats.size} chats`
 }
 
-export type DevLiveAction = 'grace' | 'back' | 'drop' | 'quit' | 'announce' | 'saved' | 'off'
+export type DevLiveAction =
+  | 'grace'
+  | 'back'
+  | 'drop'
+  | 'quit'
+  | 'announce'
+  | 'saved'
+  | 'off'
+  | 'big'
+  | 'slow'
+  | 'legacy'
+  | 'modern'
+  | 'cards'
+
+/** Mensagens da conversa longa de `big` (pares pergunta/resposta = metade). */
+const BIG_MESSAGES = 3000
 
 export function devLiveAction(a: DevLiveAction): void {
   if (!relay || !host) return
+  if (a === 'big') {
+    // conversa longa para medir a abertura (mais novas primeiro, 1.22.0) com a ida e volta de um
+    // host de verdade pelo servidor
+    host.o.listDelayMs = 150
+    if (!bigId || !host.chats.has(bigId))
+      bigId = host.addLongChat(`Conversa longa (${BIG_MESSAGES} mensagens)`, BIG_MESSAGES / 2)
+    void host.announce(true)
+    return
+  }
+  // os avisos 1.23.0–1.25.0 (shell em segundo plano, shell-done, falha do provedor, subagentes de
+  // várias idades e um apagado) num chat de teste (./devCards.ts)
+  if (a === 'cards') {
+    addCardsChat(host)
+    void host.announce(true)
+    return
+  }
+  // host lento (1,5 s por página do histórico): dá tempo de ver as anteriores chegando
+  if (a === 'slow') {
+    host.o.listDelayMs = 1500
+    return
+  }
+  // host < 1.22.0 (ignora `order: 'desc'`) / de volta ao atual
+  if (a === 'legacy' || a === 'modern') {
+    host.o.legacyOrder = a === 'legacy'
+    return
+  }
   if (a === 'grace') relay.hostGrace(DEV_HOST_ID)
   else if (a === 'back') relay.hostBack(DEV_HOST_ID)
   else if (a === 'drop') relay.hostDropped(DEV_HOST_ID)

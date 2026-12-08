@@ -64,7 +64,8 @@ export function HostStateBanner({
   mode,
   state,
   localTools,
-  onTakeover
+  onTakeover,
+  blocked
 }: {
   chatId: string
   mode: HostMode
@@ -76,6 +77,11 @@ export function HostStateBanner({
   localTools: boolean
   /** "Executar neste dispositivo" (§8.7–8.8; com ferramentas locais, a tela avisa antes). */
   onTakeover?: () => void
+  /**
+   * Este celular ainda não pode hospedar o chat (protocolo 1.22.0, §7.3: histórico incompleto) — o
+   * texto substitui o convite a continuar aqui e o "Executar neste dispositivo" some.
+   */
+  blocked?: string | null
 }) {
   const toast = useToast()
   const [confirm, setConfirm] = useState(false)
@@ -145,13 +151,15 @@ export function HostStateBanner({
             : `O host (${name}) está offline`
         }
         text={
-          localTools
-            ? `Comandos remotos só funcionam com o host online. Você pode continuar o chat neste celular — sem as ferramentas locais (arquivos, shell, processos, skills), que só rodam no computador.`
-            : `Comandos remotos só funcionam com o host online. Você pode continuar o chat neste celular.`
+          blocked
+            ? `Comandos remotos só funcionam com o host online. ${blocked}`
+            : localTools
+              ? `Comandos remotos só funcionam com o host online. Você pode continuar o chat neste celular — sem as ferramentas locais (arquivos, shell, processos, skills), que só rodam no computador.`
+              : `Comandos remotos só funcionam com o host online. Você pode continuar o chat neste celular.`
         }
         testID="banner-host-offline"
       >
-        {onTakeover ? (
+        {onTakeover && !blocked ? (
           <Button
             title="Executar neste dispositivo"
             size="sm"

@@ -59,6 +59,7 @@ export function MessageActionsSheet({
   canAct,
   canRegenerate,
   trailingError,
+  versionNote,
   onClose,
   h,
   deleteRequest,
@@ -70,6 +71,11 @@ export function MessageActionsSheet({
   canAct: string | null
   canRegenerate: boolean
   trailingError: boolean
+  /**
+   * Sessão incompleta (histórico parcial, 1.22.0 — §23.5 passo 2): as ações de versão (nova versão,
+   * regenerar, tentar de novo) ficam desligadas com esta dica.
+   */
+  versionNote?: string | null
   onClose: () => void
   h: MessageActionHandlers
   /** "Apagar" pedido fora da folha (passo aberto do trilho): a mesma confirmação. */
@@ -142,8 +148,11 @@ export function MessageActionsSheet({
               <SheetItem
                 icon="git-branch-outline"
                 label="Editar como nova versão"
-                detail="A atual continua salva (‹ › para alternar) e o turno roda de novo no host."
-                disabled={!!canAct}
+                detail={
+                  versionNote ??
+                  'A atual continua salva (‹ › para alternar) e o turno roda de novo no host.'
+                }
+                disabled={!!canAct || !!versionNote}
                 onPress={() => {
                   setDraft(editableText(msg.message))
                   setEditing({ msg, branch: true })
@@ -170,8 +179,8 @@ export function MessageActionsSheet({
               <SheetItem
                 icon="refresh-outline"
                 label="Regenerar resposta"
-                detail="Cria uma nova versão; a atual continua salva."
-                disabled={!!canAct}
+                detail={versionNote ?? 'Cria uma nova versão; a atual continua salva.'}
+                disabled={!!canAct || !!versionNote}
                 onPress={() => {
                   onClose()
                   void h.regenerate(msg)
@@ -184,7 +193,8 @@ export function MessageActionsSheet({
                 <SheetItem
                   icon="refresh-outline"
                   label="Tentar de novo"
-                  disabled={!!canAct}
+                  detail={versionNote ?? undefined}
+                  disabled={!!canAct || !!versionNote}
                   onPress={() => {
                     onClose()
                     void h.regenerate(msg)

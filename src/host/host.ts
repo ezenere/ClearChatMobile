@@ -67,7 +67,17 @@ export interface HostDeps {
   localOnly?: () => boolean
   /** Garante um anexo no aparelho (baixa o blob do servidor) — anexos da fila repassada (§8.8). */
   ensureAttachment?: (file: string) => Promise<void>
+  /**
+   * Chat incompleto (1.22.0, §7.3 "Mais novas primeiro": o fim veio à parte e o feed ainda não trouxe
+   * o resto). O aparelho NÃO o hospeda: o histórico mandado ao modelo e a mãe das mensagens novas
+   * dependem da sessão inteira.
+   */
+  incomplete?: (chatId: string) => boolean
 }
+
+/** Recusa de hospedar um chat incompleto (texto da tela). */
+export const INCOMPLETE_HOST_TEXT =
+  'Ainda baixando o começo desta conversa — espere terminar para rodar, editar ou compactar aqui.'
 
 export const HOST_TIMING = {
   idleTickMs: 300,
@@ -539,6 +549,8 @@ export class HostService {
    * continuam mesmo sem conexão — o conteúdo vai pela outbox quando a conexão voltar.
    */
   async ensureWindow(chatId: string, purpose: 'run' | 'edit' | 'replay' = 'run'): Promise<void> {
+    // chat incompleto (§7.3): nada roda nem muda aqui — turno, compactação, edição, versões, memória
+    if (this.d.incomplete?.(chatId)) throw new HostError('incomplete', INCOMPLETE_HOST_TEXT)
     if (this.localOnlyChat(chatId)) {
       // sem conta / só neste aparelho não há janela: o turno só depende do app em primeiro plano
       if (!this.foreground) throw new HostError('background', 'O app está em segundo plano.')
@@ -720,6 +732,7 @@ export class HostService {
       throw new HostError('no_account', 'Entre numa conta para trocar chats entre dispositivos.')
     if (this.d.store.isLocalOnly(chatId))
       throw new HostError('live', 'Este chat fica só neste aparelho — salve online antes.')
+    if (this.d.incomplete?.(chatId)) throw new HostError('incomplete', INCOMPLETE_HOST_TEXT)
     if (!this.connected) throw new HostError('offline', 'Sem conexão com o servidor.')
     let ack: Record<string, unknown>
     try {
