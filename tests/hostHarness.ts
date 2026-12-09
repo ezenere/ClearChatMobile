@@ -15,6 +15,7 @@ import { openNodeSql } from './nodeSql'
 import { startFakeLlm, type FakeLlm } from './fakes/fakeLlm'
 import type { InterChatSendMeta } from '@shared/interChat'
 import type { LocationService } from '../src/location/service'
+import type { LiveDestinations } from '../src/host/interChat'
 
 export class FakeWs implements HostWs {
   epoch = 0
@@ -90,6 +91,8 @@ export interface Harness {
         meta: InterChatSendMeta
       ) => Promise<{ queued?: boolean }>)
     | null
+  /** Chats só ao vivo de outros dispositivos (1.26.0; o teste troca). */
+  live: LiveDestinations | null
   close(): Promise<void>
 }
 
@@ -124,7 +127,10 @@ export async function makeHarness(
   const ws = new FakeWs('dev-mobile')
   const files = new Map<string, Uint8Array>()
   const notices: string[] = []
-  const box: { remoteSend: Harness['remoteSend'] } = { remoteSend: null }
+  const box: { remoteSend: Harness['remoteSend']; live: Harness['live'] } = {
+    remoteSend: null,
+    live: null
+  }
   const stack = createHostStack({
     store,
     engine,
@@ -159,7 +165,12 @@ export async function makeHarness(
     notice: (n) => notices.push(n.text),
     remoteSend: (c, s, t, m) =>
       box.remoteSend ? box.remoteSend(c, s, t, m) : Promise.reject(new Error('sem host remoto')),
-    interChatPollMs: 30,
+    live: {
+      all: () => box.live?.all() ?? [],
+      get: (chatId) => box.live?.get(chatId) ?? null,
+      destination: (chatId) =>
+        box.live ? box.live.destination(chatId) : Promise.reject(new Error('sem chats ao vivo'))
+    },
     location: opts.location,
     ...(opts.generationWaits ? { generationWaits: opts.generationWaits } : {})
   })
@@ -181,6 +192,12 @@ export async function makeHarness(
     },
     set remoteSend(fn) {
       box.remoteSend = fn
+    },
+    get live() {
+      return box.live
+    },
+    set live(v) {
+      box.live = v
     },
     close: async () => {
       stack.host.stop()

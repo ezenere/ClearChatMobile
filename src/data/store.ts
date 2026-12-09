@@ -1528,6 +1528,11 @@ export class LocalStore {
     return hit
   }
 
+  /** Desfaz a marca de um comando que não chegou a ser executado: o reenvio com o mesmo id vale. */
+  forgetCommand(cmdId: string): void {
+    this.sql.run('DELETE FROM commands_seen WHERE cmd_id = ?', [cmdId])
+  }
+
   /** Plaintexts vivos de um tipo (provedores, personas, settings). */
   plainsOf(type: string): { id: string; plain: Plain }[] {
     return this.sql

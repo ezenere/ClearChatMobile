@@ -52,7 +52,8 @@ import { Runner, type RunnerFiles } from '@/agent/runner'
 import { createMemorySystem, type MemorySystem } from '@/memory/system'
 import { DivergenceService } from './divergence'
 import { HostService, type HostDeps, type HostWs } from './host'
-import { InterChatBridge } from './interChat'
+import { InterChatBridge, type LiveDestinations } from './interChat'
+import { chatSummaries } from './chatList'
 import { ChatRepo } from './repo'
 import { ContentWriter } from './writer'
 
@@ -73,6 +74,8 @@ export interface HostStackDeps {
     text: string,
     meta: InterChatSendMeta
   ) => Promise<{ queued?: boolean }>
+  /** Chats só ao vivo de outros dispositivos (1.26.0): destinos do send_to_chat e do list_chats. */
+  live?: LiveDestinations
   keys: () => { userId: string; sk: Subkeys } | null
   ws: HostWs
   deviceId: () => string | null
@@ -86,7 +89,6 @@ export interface HostStackDeps {
   listModels?: (p: Provider) => Promise<ModelInfo[]>
   timing?: HostDeps['timing']
   writerTiming?: { debounceMs?: number; retryMs?: number }
-  interChatPollMs?: number
   /** Sem conta ("Usar sem conta"): tudo roda e grava só aqui (§12 sobe depois, no merge). */
   localOnly?: () => boolean
   /** get_location / nearby_places (src/location); ausente = sem as tools de localização. */
@@ -267,7 +269,7 @@ export function createHostStack(d: HostStackDeps): HostStack {
     state: (chatId) => host?.state(chatId) ?? d.store.chatState(chatId),
     ensureWindow: (chatId) => host!.ensureWindow(chatId, 'run'),
     remoteSend: d.remoteSend,
-    pollMs: d.interChatPollMs
+    live: d.live
   })
   const runner = new Runner({
     repo,
@@ -282,17 +284,19 @@ export function createHostStack(d: HostStackDeps): HostStack {
     log: d.log,
     memory: memory.service,
     historyStore: () => historyStore(d.store),
+    // seção 1 = os chats deste celular, seção 2 = os de outros dispositivos online (1.26.0, §8.6)
     listChats: () => {
       const env = inheritEnvOf(d.store)
-      return d.store.listChats().map((c) => {
+      return chatSummaries({
+        store: d.store,
+        me: () => d.deviceId() ?? '',
+        connected: () => !!host?.isConnected,
+        state: (chatId) => host?.state(chatId) ?? d.store.chatState(chatId),
         // o modelo efetivo (herança ao vivo da persona, §4.3.6)
-        const raw = d.store.getPlain('chat', c.id)?.config
-        return {
-          id: c.id,
-          title: chatTitle(c.title),
-          model: raw === undefined ? '' : effectiveConfigOf(d.store, raw, env).model || '',
-          updatedAt: c.updatedAt
-        }
+        modelOf: (_id, raw) =>
+          raw === undefined ? '' : effectiveConfigOf(d.store, raw, env).model || '',
+        live: d.live,
+        titleOf: chatTitle
       })
     },
     interChat: bridge,

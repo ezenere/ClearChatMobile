@@ -264,8 +264,15 @@ O celular executa os **próprios** chats (sem as ferramentas locais, que só rod
 chaves vêm dos registros `provider` sincronizados, decifrados no aparelho; nunca vão para logs).
 **Decisão de produto:** chats executados no celular não são controlados remotamente — as tools são só
 conversacionais. O celular não publica o stream (§11) e responde todo `remote.command` na hora com
-`rejected` ("Este chat roda no celular e não aceita controle remoto. Use “Executar neste dispositivo”
-para trazê-lo para cá."); um computador que queira o chat o importa por `host.takeover` (§8.8).
+`rejected` ("Este chat roda no celular e não aceita controle remoto (só mensagens de outros chats, com o
+app aberto). Use “Executar neste dispositivo” para trazê-lo para cá."); um computador que queira o chat
+o importa por `host.takeover` (§8.8). **Única exceção desde 1.26.0 (§8.6 "Celular como destino"):** o
+`send` com `meta` `inter-chat` válido — o `send_to_chat` de um agente em outro dispositivo — entra como
+mensagem entre chats local (ocioso → turno; rodando → fila; a bolha "De: <chat>" aparece como na entrega
+local), **só com o app em primeiro plano**, dedupe pelo `cmd_id` (`commands_seen`), sem fila de espera:
+em segundo plano, sem `meta` válido, num chat "Só neste aparelho" ou em outro kind volta `rejected` com o
+motivo (`src/host/host.ts`, `receiveInterChat`). Na chamada de voz a mensagem entra pelo fluxo normal: o
+turno roda dentro da chamada e o agente a responde falando (testado em `tests/voice.test.ts`).
 
 Agente (`src/agent/`, sem React Native):
 
@@ -368,11 +375,17 @@ Tudo o que o desktop faz num chat sem ferramentas locais roda agora no celular, 
 - **Entre chats**: `list_chats`/`get_chat_info` (`tools/chats.ts` vendorado) e `send_to_chat` com os
   limites do desktop (saltos, ciclo de espera, timeout). Destino executado (ou executável) **neste
   celular** → entrega local com a janela aberta antes; destino executado por **outro dispositivo
-  online** → comando `send` ao host dele (§8.6, como o controle remoto); com `wait_for_reply` a
-  resposta é lida dos registros sincronizados quando a janela do turno remoto fecha
-  (`src/host/interChat.ts`). Host do destino offline/em tolerância ou divergente → recusa com texto
-  claro (não existe fila no servidor, §8.7); destino com ferramentas locais executado aqui roda sem
-  elas. O cabeçalho não sugere responder por `send_to_chat` (o celular não aceita comandos).
+  online** — chat online com host `online` ou (1.26.0) chat **só ao vivo** de um computador (§23.4, o
+  `send` leva a sessão principal lida no host por `history.item`, conferida com o `epoch` do anúncio) →
+  comando `send` ao host dele (§8.6, como o controle remoto), **sem nunca esperar a resposta**
+  (`wait_for_reply` vira texto sem tom de erro: a resposta, se o agente de lá quiser, chega como
+  mensagem e acorda o chat — `src/host/interChat.ts`). Host do destino offline/em tolerância,
+  divergente ou chat que sumiu → recusa com texto claro (não existe fila no servidor, §8.7); destino
+  com ferramentas locais executado aqui roda sem elas. O `list_chats` mostra os chats deste celular e,
+  separados e com o nome do dispositivo, os de outros dispositivos online (`src/host/chatList.ts`;
+  offline/em tolerância/divergente ficam fora). A dica de resposta do cabeçalho ("Pode responder?",
+  `src/agent/interChatHeader.ts`) só vai quando o chat de ORIGEM é alcançável (online sim; "Só neste
+  aparelho" não).
 - **read_history** (`tools/history.ts` vendorado) com o `HistoryStore` do celular
   (`src/agent/historyStore.ts`): índice `history_fts` (corpo × tools, bm25 3:1, texto do
   `searchableText` vendorado) mantido junto com as mensagens do cache (migração 4 reindexa o que já

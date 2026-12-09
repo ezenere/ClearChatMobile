@@ -7,6 +7,8 @@ import { attachments, engine, isLocalMode, onAfterMerge, store, syncKeys } from 
 import { hex, sha256 } from '@/crypto'
 import { setEnvSource, setNativeTestHosts } from '@/agent/request'
 import { setSearchBases } from '@/agent/tools/web'
+import { live } from '@/live/native'
+import { liveDestinations } from '@/live/destinations'
 import { location } from '@/location/native'
 import { openNativeSql } from '@/data/sqlNative'
 import { remote } from '@/remote/native'
@@ -69,6 +71,8 @@ export const hostStack = createHostStack({
   openMemorySql: () => openNativeSql(':memory:'),
   remoteSend: (chatId, sessionId, text, meta) =>
     remote.sendInterChat(chatId, sessionId, text, meta),
+  // chats só ao vivo de outros dispositivos: destinos do send_to_chat e itens do list_chats (1.26.0)
+  live: liveDestinations(live),
   ws: { request: (t, f, ms) => account.wsRequest(t, f, ms) },
   deviceId: () => account.getState().device?.id ?? null,
   deviceName: () => account.getState().device?.name ?? 'Celular',

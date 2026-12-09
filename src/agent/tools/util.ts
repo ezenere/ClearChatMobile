@@ -64,6 +64,12 @@ export interface ChatListEntry {
   status: 'idle' | 'running' | 'awaiting_approval' | 'awaiting_input' | 'awaiting_retry'
   updatedAt: number
   self: boolean
+  /**
+   * Nome do OUTRO dispositivo que executa o chat agora (protocolo 1.26.0, §8.6 "Destinos entre
+   * dispositivos"): chats online com host `online` e chats só ao vivo anunciados por um computador.
+   * Ausente = chat deste dispositivo. (Mesmo campo do `ChatListEntry` do desktop.)
+   */
+  device?: string
 }
 
 export interface ToolResult {

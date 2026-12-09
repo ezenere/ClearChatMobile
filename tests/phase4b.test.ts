@@ -410,7 +410,8 @@ describe('entre chats e read_history', () => {
     await idle(a.sid)
     expect(sent).toHaveLength(1)
     expect(sent[0].text).toMatch(/^\[Mensagem do chat .*\]\nrode os testes$/)
-    // sem a dica de responder por send_to_chat: o PC não alcança chats do celular
+    // sem a dica de responder: o chat do PC deste teste não tem a tool send_to_chat (a regra de quando
+    // a dica vai — origem alcançável — está em interChat126.test.ts)
     expect(sent[0].text).not.toMatch(/use send_to_chat/)
     // protocolo 1.6.0: a origem vai no `meta` do comando `send`
     expect(sent[0].meta).toEqual({

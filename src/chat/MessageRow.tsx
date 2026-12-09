@@ -350,7 +350,8 @@ function UserMessage({ msg }: { msg: StoredMessage }) {
     origin = (
       <OriginLabel icon="chatbubbles-outline">
         De: {t ?? msg.meta.fromChatTitle ?? 'outro chat'}
-        {!t && msg.meta.fromChatId ? ' (chat apagado)' : ''}
+        {/* fora das listas: apagado, ou o dispositivo dele está offline (1.26.0) */}
+        {!t && msg.meta.fromChatId ? ' (apagado ou offline)' : ''}
         {msg.meta.interChatHops && msg.meta.interChatHops > 1
           ? ` · ${msg.meta.interChatHops}º salto`
           : ''}

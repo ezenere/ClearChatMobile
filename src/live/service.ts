@@ -19,7 +19,7 @@ import {
 import { openAnnounce } from './crypto'
 import { LiveHistory, type HistoryKind } from './history'
 import { LiveList, type LiveEntry, type LiveListEvent, type LiveListTimers } from './list'
-import { isSafeInt, LIVE_CAP, LIVE } from './types'
+import { isSafeInt, LIVE_CAP, LIVE, parseLiveItem } from './types'
 
 export interface LiveWs {
   request(
@@ -67,6 +67,8 @@ export class LiveService {
   /** Nomes dos hosts dos chats que saíram (avisos da tela). */
   private lastHostName = new Map<string, string>()
   private lastTitle = new Map<string, string>()
+  /** Sessão principal e tools de cada chat ao vivo por epoch (send_to_chat, 1.26.0). */
+  private destinations = new Map<string, { sessionId: string; tools: string[] | null }>()
   private connected = false
   /** Só __DEV__ (clearchat://dev/live): trata o servidor como se devolvesse . */
   devForceCaps = false
@@ -264,6 +266,70 @@ export class LiveService {
     return h && !h.isDisposed ? h : null
   }
 
+  /**
+   * O destino de um `send_to_chat` a um chat só ao vivo (§8.6 "Destinos entre dispositivos", 1.26.0):
+   * o anúncio (§23.4) não traz a sessão principal nem as tools — vêm do item do chat
+   * (`history.list { type: 'chat' }`, §23.5: sem abrir o chat nem guardar espelho; o histórico já em
+   * memória, se houver, serve). Devolve também o `epoch` em que foi lido; quem chama confere com o
+   * do anúncio (diferente = o host reiniciou). Em memória, por epoch.
+   */
+  async destination(
+    chatId: string
+  ): Promise<{ sessionId: string; tools: string[] | null; epoch: number }> {
+    const e = this.list.get(chatId)
+    if (!e) throw new Error('o chat não está mais na lista de outros dispositivos.')
+    const key = `${chatId}:${e.epoch}`
+    const known = this.destinations.get(key)
+    if (known) return { ...known, epoch: e.epoch }
+    const read = (data: Record<string, unknown> | null | undefined) => {
+      const sid = data?.mainSessionId
+      if (typeof sid !== 'string' || !sid) return null
+      const tools = (data?.config as { enabledTools?: unknown } | undefined)?.enabledTools
+      return {
+        sessionId: sid,
+        tools: Array.isArray(tools) ? tools.filter((t): t is string => typeof t === 'string') : null
+      }
+    }
+    const open = read(this.history(chatId)?.item('chat', chatId)?.data)
+    if (open) {
+      this.destinations.set(key, open)
+      return { ...open, epoch: e.epoch }
+    }
+    const check = (r: Record<string, unknown>): void => {
+      if (r.status === 'rejected')
+        throw new Error(
+          typeof r.error === 'string' && r.error ? r.error : `o ${e.host.name} recusou o pedido.`
+        )
+      if (r.status !== 'accepted') throw new Error('resposta inválida do host.')
+    }
+    const r = await this.command(chatId, 'history.list', {
+      chatId,
+      type: 'chat',
+      after: null,
+      limit: 1
+    })
+    check(r)
+    let epoch = isSafeInt(r.epoch, 1) ? r.epoch : e.epoch
+    const items = (Array.isArray(r.items) ? r.items : []).map(parseLiveItem)
+    let item = items.find((x) => x?.type === 'chat' && x.id === chatId)
+    if (item && !item.data) {
+      // chat grande/omitido: o item por id
+      const r2 = await this.command(chatId, 'history.item', {
+        chatId,
+        items: [{ type: 'chat', id: chatId }]
+      })
+      check(r2)
+      if (isSafeInt(r2.epoch, 1)) epoch = r2.epoch
+      item = (Array.isArray(r2.items) ? r2.items : [])
+        .map(parseLiveItem)
+        .find((x) => x?.type === 'chat' && x.id === chatId)
+    }
+    const info = read(item?.data)
+    if (!info) throw new Error('não achei a sessão principal do chat.')
+    if (epoch === e.epoch) this.destinations.set(key, info)
+    return { ...info, epoch }
+  }
+
   /** A tela abriu o chat ao vivo: inscrição no stream + histórico (§23.5). */
   open(chatId: string): void {
     this.opened = chatId
@@ -386,6 +452,8 @@ export class LiveService {
   private forget(chatId: string): void {
     this.histories.get(chatId)?.dispose()
     this.histories.delete(chatId)
+    for (const k of [...this.destinations.keys()])
+      if (k.startsWith(`${chatId}:`)) this.destinations.delete(k)
     this.d.remote.dropLive(chatId)
     this.files.deletePrefix(`${chatId}:`)
     if (this.opened === chatId) this.d.wipeTemp?.()
@@ -471,6 +539,7 @@ export class LiveService {
     this.fileInflight.clear()
     this.lastHostName.clear()
     this.lastTitle.clear()
+    this.destinations.clear()
     this.list.clear('quit')
     this.capsOk = null
     this.connected = false

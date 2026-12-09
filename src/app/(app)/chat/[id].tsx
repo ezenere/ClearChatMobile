@@ -268,7 +268,11 @@ export default function ChatScreen() {
   }, [])
   const chatTitleOf = useCallback((cid: string) => {
     const p = store.getPlain('chat', cid)
-    return p ? chatTitle(typeof p.title === 'string' ? p.title : '') : null
+    if (p) return chatTitle(typeof p.title === 'string' ? p.title : '')
+    // mensagem de um chat só ao vivo de outro dispositivo (1.26.0): não está nos registros daqui,
+    // mas está na lista "Ao vivo" enquanto o computador estiver conectado
+    const e = liveChats.entry(cid)
+    return e ? chatTitle(e.info.title) : null
   }, [])
 
   // ---------------- arquivos do host citados (protocolo 1.13.0) ----------------

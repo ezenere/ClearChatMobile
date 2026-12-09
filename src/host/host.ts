@@ -4,16 +4,23 @@
 // Decisão de produto: chats executados no celular NÃO são controlados remotamente — o celular não
 // publica o stream (§11) e recusa todo `remote.command` na hora com um texto claro; um computador
 // que queira continuar o chat o traz com "Executar neste dispositivo" (§8.8): aqui o turno para, a
-// janela fecha e o host é liberado. A única exceção é a fila REPASSADA na troca (§8.8): quando o
+// janela fecha e o host é liberado. Há duas exceções. (1) A fila REPASSADA na troca (§8.8): quando o
 // celular assume um chat que estava rodando noutro aparelho, os `send` que o host antigo repassa no
 // `host.release` (o servidor os entrega logo depois do `host.granted`, vindos dele) rodam aqui, em
-// ordem, validados como os da tela (sessão do chat, anexos baixados e conferidos, `meta.openFile`). A tela local usa o mesmo modelo do controle remoto (LiveMirror)
-// alimentado pelos eventos do runner. Só em primeiro plano: segundo plano = turno interrompido.
+// ordem, validados como os da tela (sessão do chat, anexos baixados e conferidos, `meta.openFile`).
+// (2) Desde 1.26.0 (§8.6 "Celular como destino"): o `send` com `meta` `inter-chat` válido — o
+// `send_to_chat` de um agente em outro dispositivo — entra como mensagem entre chats local (rodando →
+// fila; ocioso → turno), só com o app em primeiro plano e sem fila de espera: quem não chega recebe a
+// recusa com o motivo. Serve ao modo de voz ("deixei um projeto rodando no PC e pergunto dele"). A tela
+// local usa o mesmo modelo do controle remoto (LiveMirror) alimentado pelos eventos do runner. Só em
+// primeiro plano: segundo plano = turno interrompido.
 import { WsRequestError } from '@vendor/desktop/sync/ws'
 import { diffDraft, toStreamDraft, type DraftState } from '@vendor/desktop/sync/stream'
 import type { ApprovalItemDecision } from '@shared/approvalPolicy'
 import { sanitizeDictationMeta, type VoiceMessageMeta } from '@shared/voiceCallMarks'
 import { parseOpenFile, sendMetaOpenFile, type OpenFileMeta } from '@shared/openFile'
+import { parseInterChatSendMeta } from '@shared/interChat'
+import { LIMITS } from '@shared/limits'
 import type {
   AgentEvent,
   ApiMessage,
@@ -93,9 +100,16 @@ export const HOST_TIMING = {
   forwardWindowMs: 15_000
 }
 
-/** Resposta a qualquer comando remoto num chat executado neste celular. */
+/**
+ * Resposta a um comando remoto num chat executado neste celular (só mensagens de outros chats entram,
+ * §8.6 desde 1.26.0 — o resto do controle remoto não).
+ */
 export const REMOTE_REFUSAL =
-  'Este chat roda no celular e não aceita controle remoto. Use “Executar neste dispositivo” para trazê-lo para cá.'
+  'Este chat roda no celular e não aceita controle remoto (só mensagens de outros chats, com o app aberto). Use “Executar neste dispositivo” para trazê-lo para cá.'
+
+/** Recusa de uma mensagem entre chats com o app em segundo plano (o celular não roda turnos assim). */
+export const INTER_CHAT_BACKGROUND_TEXT =
+  'O ClearChat está em segundo plano no celular e só recebe mensagens de outros chats com o app aberto — tente de novo quando ele estiver aberto.'
 
 export const cmdPurpose = (kind: string): 'run' | 'edit' =>
   kind.startsWith('message.') || kind === 'branch.select' ? 'edit' : 'run'
@@ -390,6 +404,7 @@ export class HostService {
         return
       case 'remote.command':
         if (this.isForwarded(f)) this.acceptForwarded(f)
+        else if (f.kind === 'send') void this.receiveInterChat(f)
         else void this.rejectRemote(f)
         return
       // stream.resync_request: o celular não publica o stream (chats dele não têm controle remoto)
@@ -513,6 +528,76 @@ export class HostService {
       tone: 'danger',
       text: `Uma mensagem da fila do outro dispositivo não veio: ${why}`
     })
+  }
+
+  /**
+   * `send` de outro dispositivo num chat DESTE celular (§8.6 "Celular como destino", 1.26.0): aceito só
+   * quando o `meta` é `inter-chat` válido (as mesmas regras do host do desktop: `fromChatId` ≤ 100
+   * caracteres, saltos inteiros ≥ 1 e ≤ `interChatMaxHops`), com o app em primeiro plano, no chat que o
+   * celular executa ("Só neste aparelho" nunca é anunciado e não recebe) e na sessão principal dele.
+   * Entra como mensagem entre chats local — rodando → fila; ocioso → turno (a janela abre como para a fila
+   * repassada); `skills` e `attachments` são ignorados; dedupe pelo `cmd_id` (`commands_seen`, 7 dias). O
+   * resultado diz se entrou na fila. Sem meta válido, ou em segundo plano: `rejected` com o motivo.
+   */
+  private async receiveInterChat(f: Record<string, unknown>): Promise<void> {
+    const keys = this.d.keys()
+    if (!keys) return
+    const chatId = String(f.chat_id ?? '')
+    const cmdId = String(f.cmd_id ?? '')
+    const reply = async (r: Record<string, unknown>): Promise<void> => {
+      try {
+        await this.d.ws.request('remote.result', {
+          chat_id: chatId,
+          cmd_id: cmdId,
+          env: await sealResult(keys.sk.stream, keys.userId, chatId, cmdId, r)
+        })
+      } catch (e) {
+        this.log(`remote.result falhou: ${errMsg(e)}`)
+      }
+    }
+    const refuse = (error: string): Promise<void> => reply({ status: 'rejected', error })
+    // chats "Só neste aparelho" (§23.10) e chats que não estão aqui não recebem
+    if (this.localOnlyChat(chatId)) return refuse(REMOTE_REFUSAL)
+    const chat = this.d.repo.chat(chatId)
+    if (!chat) return refuse('Este chat não está neste celular.')
+    let p: Record<string, unknown>
+    try {
+      p = await openCommand(keys.sk.stream, keys.userId, chatId, cmdId, f.env as Envelope)
+    } catch {
+      return refuse('Comando ilegível.')
+    }
+    // só o `send_to_chat` de outro agente: meta ausente/de outro kind/malformado = controle remoto comum
+    const meta = parseInterChatSendMeta(p.meta)
+    if (!meta || (p.kind !== undefined && p.kind !== 'send')) return refuse(REMOTE_REFUSAL)
+    if (meta.interChatHops > LIMITS.interChatMaxHops)
+      return refuse(
+        `Limite de ${LIMITS.interChatMaxHops} saltos entre chats atingido: a mensagem não foi entregue.`
+      )
+    if (!this.foreground) return refuse(INTER_CHAT_BACKGROUND_TEXT)
+    const st = this.state(chatId)
+    if (st?.host && st.host.device_id !== this.me)
+      return refuse(`Este chat é executado em ${st.host.name}, não neste celular.`)
+    if (String(p.sessionId ?? '') !== chat.mainSessionId)
+      return refuse('Sessão não pertence a este chat.')
+    const text = typeof p.text === 'string' ? p.text : ''
+    if (!text.trim()) return refuse('Mensagem vazia.')
+    // dedupe (§8.6): o mesmo `cmd_id` nunca entra duas vezes — marcado já, desmarcado se não entrou
+    if (this.d.store.seenCommand(cmdId)) return reply({ status: 'duplicate' })
+    try {
+      await this.ensureWindow(chatId, 'run')
+      const r = await this.d.runner.send(chat.mainSessionId, text, [], {
+        kind: 'inter-chat',
+        fromChatId: meta.fromChatId,
+        ...(meta.fromSessionId ? { fromSessionId: meta.fromSessionId } : {}),
+        fromChatTitle: meta.fromChatTitle,
+        interChatHops: meta.interChatHops
+      })
+      await reply({ status: 'accepted', queued: r.queued })
+    } catch (e) {
+      this.d.store.forgetCommand(cmdId)
+      this.log(`mensagem entre chats recusada: ${errMsg(e)}`)
+      await refuse(errMsg(e))
+    }
   }
 
   /** Comando remoto num chat deste celular: recusado na hora (§8.6 `rejected`), sem executar. */

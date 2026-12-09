@@ -2,7 +2,7 @@
 // módulos do aparelho, no Node) hospeda chats com memória, subagentes e send_to_chat; "desktops"
 // (dispositivos can_host no WebSocket real) conferem o que chega: memória escrita no celular
 // visível (e editável) no PC, sessões de subagente sincronizadas, send_to_chat entregue a um chat
-// executado no PC (comando `send` ao host, resposta lida dos registros) e a divergência criada pelo
+// executado no PC (comando `send` ao host, sem espera pela resposta — 1.26.0) e a divergência criada pelo
 // celular rodando sem servidor enquanto o PC assumiu e escreveu — resolvida mantendo a versão do
 // celular num chat e a online no outro, com a versão perdedora apagada de verdade.
 import { afterAll, describe, expect, it } from 'vitest'
@@ -243,8 +243,7 @@ describe.skipIf(!enabled)('fase 4b contra o servidor real (provedor falso)', () 
           return f
         },
         bytes: async (f) => fs.files.get(f) ?? null
-      },
-      interChatPollMs: 200
+      }
     })
     const { host, runner, repo, memory, divergence } = stack
     bindHost(account, host, runner)
@@ -342,7 +341,7 @@ describe.skipIf(!enabled)('fase 4b contra o servidor real (provedor falso)', () 
       )
     ).toBe(true)
 
-    // ---- 3. send_to_chat para o chat executado no PC: comando `send`, resposta dos registros ----
+    // ---- 3. send_to_chat para o chat executado no PC: comando `send`; nunca espera (1.26.0) ----
     const { chat: ci, session: si } = newChat()
     await host.local(ci.id, 'send', {
       sessionId: si.id,
@@ -353,7 +352,10 @@ describe.skipIf(!enabled)('fase 4b contra o servidor real (provedor falso)', () 
     expect(String(sendCmd.payload.text)).toMatch(/^\[Mensagem do chat .*\]\nrode os testes$/)
     const tool = repo.path(si.id).find((m) => m.message.role === 'tool')!
     expect(tool.meta.targetChatId).toBe(PC_CHAT)
-    expect(String(tool.message.content)).toMatch(/^Resposta do chat .*:\n\nok: \[Mensagem do chat/)
+    // wait_for_reply para outro dispositivo: a mensagem vai e a tool responde na hora, sem espera
+    expect(String(tool.message.content)).toMatch(
+      /^Mensagem entregue ao chat .*não há o que aguardar/
+    )
 
     // ---- 4. divergência: o celular roda sem servidor, o PC assume e escreve ----
     const dws = deskWs(desk2, [])

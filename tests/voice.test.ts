@@ -32,6 +32,7 @@ import { transcribeAudio as vendoredTranscribe } from '../src/vendor/desktop/voi
 import { synthesizeBlock } from '../src/vendor/desktop/voice/tts'
 import { encodeWav } from '../src/vendor/desktop/voice/wav'
 import { openRecord } from '../src/crypto'
+import { openResult, sealCommand, type Envelope } from '../src/remote/crypto'
 import { transcribeAudio, SttError } from '../src/voice/stt'
 import { resetNoiseFloor, TranscribeSession } from '../src/voice/session'
 import { audioSettingOut, resolveStt, resolveTts, readVoiceSettings } from '../src/voice/endpoints'
@@ -1231,6 +1232,176 @@ describe('ditado e chamada de voz no host do celular', () => {
     expect(plain.meta.kind).toBe('memory-extraction')
     expect(plain.meta.voiceCall).toMatchObject({ phase: 'end' })
     expect(plain.meta.memoryExtraction).toBeUndefined()
+  }, 60_000)
+
+  it('mensagem de outro agente durante a chamada (celular como destino, 1.26.0): entra pelo fluxo normal e o agente responde FALANDO', async () => {
+    const mic = new ScriptedMic()
+    const pb = fakePlayback(10)
+    const voice = createVoiceStack({
+      stack: h.stack,
+      store: h.store,
+      mic: () => mic,
+      playback: pb,
+      clips: memoryClipStore(),
+      requestMic: async () => true,
+      bargeIn: () => false
+    })
+    const call = voice.call
+    const { chatId, sid } = newChat({ enabledTools: ['send_to_chat'] })
+    await call.start(sid)
+    expect(call.getView().call.active).toBe(true)
+    const silence = speech([[64, false]])
+    const feedSilenceUntil = async (cond: () => boolean, ms = 15000, what = '') => {
+      const t0 = Date.now()
+      while (!cond()) {
+        if (Date.now() - t0 > ms) throw new Error(`timeout: ${what}`)
+        mic.feed(silence)
+        await new Promise((r) => setTimeout(r, 4))
+      }
+    }
+    // o agente de um chat do PC manda uma mensagem: `remote.command` `send` com meta inter-chat
+    const keys = { userId: h.server.userId, sk: h.desk.sk }
+    const header =
+      '[Mensagem do chat "Projeto no PC" (id chat-pc) — se precisar responder, use send_to_chat com chat_id "chat-pc"]'
+    const env = await sealCommand(keys.sk.stream, keys.userId, chatId, 'voz-1', {
+      sv: 1,
+      kind: 'send',
+      sessionId: sid,
+      text: `${header}\nO deploy terminou com sucesso, pode avisar o usuário.`,
+      attachments: [],
+      skills: [],
+      createdAt: 1,
+      meta: {
+        kind: 'inter-chat',
+        fromChatId: 'chat-pc',
+        fromChatTitle: 'Projeto no PC',
+        interChatHops: 1
+      }
+    })
+    h.stack.host.onEvent({
+      t: 'remote.command',
+      chat_id: chatId,
+      cmd_id: 'voz-1',
+      kind: 'send',
+      env,
+      from_device_id: 'dev-pc'
+    })
+    await feedSilenceUntil(
+      () =>
+        h.stack.repo.path(sid).some((m) => m.message.role === 'assistant' && !m.meta.synthetic) &&
+        pb.played.length > 0 &&
+        call.getView().call.phase === 'listening',
+      15000,
+      'resposta falada'
+    )
+    const path = h.stack.repo.path(sid)
+    const got = path.find((m) => m.meta.kind === 'inter-chat')!
+    expect(got.message.content).toBe(
+      `${header}\nO deploy terminou com sucesso, pode avisar o usuário.`
+    )
+    // o turno rodou DENTRO da chamada: a resposta foi sintetizada e tocada, e vira "ouvida"
+    const reply = path.find((m) => m.message.role === 'assistant' && !m.meta.synthetic)!
+    expect(String(reply.message.content)).toContain('ok:')
+    expect(reply.meta.voice).toMatchObject({ source: 'call', spoken: true, ttsModel: 'tts-falso' })
+    // a janela já estava aberta pela chamada: uma só
+    expect(h.ws.count('host.begin')).toBe(1)
+    const res = h.ws.requests.find((r) => r.t === 'remote.result' && r.fields.cmd_id === 'voz-1')!
+    const r = await openResult(
+      keys.sk.stream,
+      keys.userId,
+      chatId,
+      'voz-1',
+      res.fields.env as Envelope
+    )
+    expect(r).toMatchObject({ status: 'accepted', queued: false })
+    call.stop()
+    await until(() => !call.getView().call.active, 4000)
+  }, 60_000)
+
+  it('mensagem de outro agente com o turno da chamada RODANDO: entra na fila e a resposta dela também é falada', async () => {
+    const mic = new ScriptedMic()
+    const pb = fakePlayback(10)
+    const voice = createVoiceStack({
+      stack: h.stack,
+      store: h.store,
+      mic: () => mic,
+      playback: pb,
+      clips: memoryClipStore(),
+      requestMic: async () => true,
+      bargeIn: () => false
+    })
+    const call = voice.call
+    const { chatId, sid } = newChat({ enabledTools: ['send_to_chat'] })
+    await call.start(sid)
+    const silence = speech([[64, false]])
+    const feedSilenceUntil = async (cond: () => boolean, ms = 15000, what = '') => {
+      const t0 = Date.now()
+      while (!cond()) {
+        if (Date.now() - t0 > ms) throw new Error(`timeout: ${what}`)
+        mic.feed(silence)
+        await new Promise((r) => setTimeout(r, 4))
+      }
+    }
+    // um turno em andamento (digitado durante a chamada) …
+    await h.stack.host.local(chatId, 'send', { sessionId: sid, text: '/sleep 600 primeiro' })
+    await until(() => h.stack.runner.isRunning(sid), 4000, 'turno rodando')
+    // … e a mensagem do outro agente chega no meio dele
+    const keys = { userId: h.server.userId, sk: h.desk.sk }
+    const text =
+      '[Mensagem do chat "Projeto no PC" (id chat-pc) — se precisar responder, use send_to_chat com chat_id "chat-pc"]\nTerminei o build.'
+    const env = await sealCommand(keys.sk.stream, keys.userId, chatId, 'voz-2', {
+      sv: 1,
+      kind: 'send',
+      sessionId: sid,
+      text,
+      attachments: [],
+      skills: [],
+      createdAt: 1,
+      meta: {
+        kind: 'inter-chat',
+        fromChatId: 'chat-pc',
+        fromChatTitle: 'Projeto no PC',
+        interChatHops: 1
+      }
+    })
+    h.stack.host.onEvent({
+      t: 'remote.command',
+      chat_id: chatId,
+      cmd_id: 'voz-2',
+      kind: 'send',
+      env,
+      from_device_id: 'dev-pc'
+    })
+    await until(
+      () => h.ws.requests.some((r) => r.t === 'remote.result' && r.fields.cmd_id === 'voz-2'),
+      4000,
+      'resultado'
+    )
+    const res2 = h.ws.requests.find((r) => r.t === 'remote.result' && r.fields.cmd_id === 'voz-2')!
+    expect(
+      await openResult(keys.sk.stream, keys.userId, chatId, 'voz-2', res2.fields.env as Envelope)
+    ).toMatchObject({ status: 'accepted', queued: true })
+    await feedSilenceUntil(
+      () =>
+        h.stack.repo
+          .path(sid)
+          .some(
+            (m) => m.message.role === 'assistant' && String(m.message.content).includes('Terminei')
+          ) &&
+        !h.stack.runner.isRunning(sid) &&
+        call.getView().call.phase === 'listening',
+      20000,
+      'as duas respostas'
+    )
+    const path = h.stack.repo.path(sid)
+    expect(path.find((m) => m.meta.kind === 'inter-chat')!.message.content).toBe(text)
+    const replies = path.filter((m) => m.message.role === 'assistant' && !m.meta.synthetic)
+    expect(replies.length).toBeGreaterThanOrEqual(2)
+    // a resposta à mensagem do outro agente foi sintetizada e tocada
+    const last = replies.find((m) => String(m.message.content).includes('Terminei'))!
+    expect(last.meta.voice).toMatchObject({ source: 'call', spoken: true })
+    call.stop()
+    await until(() => !call.getView().call.active, 4000)
   }, 60_000)
 
   it('meia-duplex: fala durante a resposta é ignorada; "Interromper" faz o barge-in e o histórico fica só com o ouvido', async () => {
