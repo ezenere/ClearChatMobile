@@ -60,6 +60,8 @@ import {
 } from '@shared/context'
 import { DEFAULT_COMPACT_PROMPT } from '@shared/defaults'
 import {
+  interChatRateError,
+  interChatRates,
   interChatText,
   type InterChatSendMeta,
   nextInterChatHops,
@@ -2028,7 +2030,8 @@ export class Runner {
               }
             }
           : {}),
-        ...(name === 'get_chat_info' || name === 'list_chats'
+        // read_history também: chat_id só ao vivo de outro dispositivo → erro que aponta o send_to_chat
+        ...(name === 'get_chat_info' || name === 'list_chats' || name === 'read_history'
           ? { chats: this.chatToolsCtx(chat, session) }
           : {}),
         ...(name === 'read_history'
@@ -3986,12 +3989,8 @@ export class Runner {
     if (target && !targetSession)
       return fail(`Erro: o chat ${tname} não tem sessão principal.`, targetId)
 
-    const { hops, allowed } = nextInterChatHops(this.repo.path(chat.mainSessionId))
-    if (!allowed)
-      return fail(
-        `Erro: limite de ${LIMITS.interChatMaxHops} saltos entre chats atingido — este turno já faz parte de uma cadeia de ${hops - 1} mensagens entre chats. A mensagem NÃO foi enviada; responda normalmente em vez de reenviar.`,
-        targetId
-      )
+    // saltos da cadeia (só exibição; o limite é a janela por par, logo antes da entrega)
+    const { hops } = nextInterChatHops(this.repo.path(chat.mainSessionId))
     const wait = args.wait_for_reply === true || args.wait_for_reply === 'true'
     const rawT = typeof args.timeout_s === 'number' ? args.timeout_s : Number(args.timeout_s)
     const timeoutS =
@@ -4052,6 +4051,11 @@ export class Runner {
       fromChatTitle: chat.title,
       interChatHops: hops
     }
+    // Janela por par de chats (1.27.0): conferir e registrar sem await no meio (dois envios em
+    // paralelo não passam juntos); a entrega que falhar desfaz o registro.
+    const rate = interChatRates.check(chat.id, targetId)
+    if (!rate.allowed) return fail(interChatRateError(rate, tname), targetId)
+    const undoRate = interChatRates.record(chat.id, targetId)
     const edge = waitLocal ? { id: ++this.waitSeq, from: chat.id, to: targetId } : null
     if (edge) this.waitEdges.push(edge)
     const done = (
@@ -4080,6 +4084,7 @@ export class Runner {
             }
           )
         } catch (e) {
+          undoRate()
           return fail(
             `Erro: não foi possível entregar ao chat ${tname} no ${route.hostName}: ${errMsg(e)} A mensagem NÃO foi enviada.`,
             targetId
@@ -4090,9 +4095,16 @@ export class Runner {
       try {
         await this.d.interChat?.ensureLocal(targetId)
       } catch (e) {
+        undoRate()
         return fail(`Erro: ${errMsg(e)} A mensagem NÃO foi enviada ao chat ${tname}.`, targetId)
       }
-      const d = await this.deliverToSession(targetSession!, text, meta)
+      let d: { queuedId?: string; run?: RunState }
+      try {
+        d = await this.deliverToSession(targetSession!, text, meta)
+      } catch (e) {
+        undoRate()
+        throw e
+      }
       if (!wait)
         return done(
           d.queuedId

@@ -19,8 +19,7 @@ import { diffDraft, toStreamDraft, type DraftState } from '@vendor/desktop/sync/
 import type { ApprovalItemDecision } from '@shared/approvalPolicy'
 import { sanitizeDictationMeta, type VoiceMessageMeta } from '@shared/voiceCallMarks'
 import { parseOpenFile, sendMetaOpenFile, type OpenFileMeta } from '@shared/openFile'
-import { parseInterChatSendMeta } from '@shared/interChat'
-import { LIMITS } from '@shared/limits'
+import { interChatRates, parseInterChatSendMeta } from '@shared/interChat'
 import type {
   AgentEvent,
   ApiMessage,
@@ -533,7 +532,7 @@ export class HostService {
   /**
    * `send` de outro dispositivo num chat DESTE celular (§8.6 "Celular como destino", 1.26.0): aceito só
    * quando o `meta` é `inter-chat` válido (as mesmas regras do host do desktop: `fromChatId` ≤ 100
-   * caracteres, saltos inteiros ≥ 1 e ≤ `interChatMaxHops`), com o app em primeiro plano, no chat que o
+   * caracteres, saltos inteiros ≥ 1 — sem teto desde 1.27.0), com o app em primeiro plano, no chat que o
    * celular executa ("Só neste aparelho" nunca é anunciado e não recebe) e na sessão principal dele.
    * Entra como mensagem entre chats local — rodando → fila; ocioso → turno (a janela abre como para a fila
    * repassada); `skills` e `attachments` são ignorados; dedupe pelo `cmd_id` (`commands_seen`, 7 dias). O
@@ -569,10 +568,6 @@ export class HostService {
     // só o `send_to_chat` de outro agente: meta ausente/de outro kind/malformado = controle remoto comum
     const meta = parseInterChatSendMeta(p.meta)
     if (!meta || (p.kind !== undefined && p.kind !== 'send')) return refuse(REMOTE_REFUSAL)
-    if (meta.interChatHops > LIMITS.interChatMaxHops)
-      return refuse(
-        `Limite de ${LIMITS.interChatMaxHops} saltos entre chats atingido: a mensagem não foi entregue.`
-      )
     if (!this.foreground) return refuse(INTER_CHAT_BACKGROUND_TEXT)
     const st = this.state(chatId)
     if (st?.host && st.host.device_id !== this.me)
@@ -592,6 +587,8 @@ export class HostService {
         fromChatTitle: meta.fromChatTitle,
         interChatHops: meta.interChatHops
       })
+      // janela por par (1.27.0): a recebida conta para a resposta deste chat ao remetente
+      interChatRates.record(meta.fromChatId, chatId)
       await reply({ status: 'accepted', queued: r.queued })
     } catch (e) {
       this.d.store.forgetCommand(cmdId)

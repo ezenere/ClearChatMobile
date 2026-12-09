@@ -13,7 +13,7 @@ import { DEFAULT_CHAT_CONFIG } from '../src/vendor/shared/defaults'
 import type { ChatConfig } from '../src/vendor/shared/types'
 import type { ChatState } from '../src/data/types'
 import type { InterChatSendMeta } from '@shared/interChat'
-import { interChatHeader } from '@shared/interChat'
+import { interChatHeader, interChatRates } from '@shared/interChat'
 import { deriveSubkeys, randomBytes, type Subkeys } from '../src/crypto'
 import { openResult, sealCommand, type Envelope } from '../src/remote/crypto'
 import { RemoteController } from '../src/remote/controller'
@@ -192,16 +192,39 @@ describe('celular como destino (§8.6, 1.26.0)', () => {
     expect(h.ws.count('host.begin')).toBe(1)
   })
 
-  it('segundos saltos: o meta com saltos 2 e 3 passa; o agente que responder conta a partir dele', async () => {
+  it('saltos sem teto (1.27.0): o meta com 2 e com 120 saltos passa; o agente que responder conta a partir dele', async () => {
     const { chatId, sid } = newChat()
     expect(await deliver(chatId, sid, 'h2', { meta: meta({ interChatHops: 2 }) })).toMatchObject({
       status: 'accepted'
     })
     await idle(sid)
     expect(path(sid).find((m) => m.meta.kind === 'inter-chat')!.meta.interChatHops).toBe(2)
+    expect(
+      await deliver(chatId, sid, 'h120', { meta: meta({ interChatHops: 120 }) })
+    ).toMatchObject({ status: 'accepted' })
+    await idle(sid)
+    expect(
+      path(sid)
+        .filter((m) => m.meta.kind === 'inter-chat')
+        .at(-1)!.meta.interChatHops
+    ).toBe(120)
   })
 
-  it('recusas com o motivo: sem meta, meta inválido, saltos demais, outros kinds, chat só deste aparelho, host em outro lugar, sessão errada, texto vazio', async () => {
+  it('janela por par (1.27.0): a recebida aceita entra na contagem do par remetente ↔ este chat', async () => {
+    interChatRates.clear()
+    const { chatId, sid } = newChat()
+    expect(await deliver(chatId, sid, 'w1', { meta: meta() })).toMatchObject({ status: 'accepted' })
+    await idle(sid)
+    expect(interChatRates.check('chat-pc', chatId).recent).toHaveLength(1)
+    // recusada (texto vazio) não conta
+    expect(await deliver(chatId, sid, 'w2', { meta: meta(), text: '' })).toMatchObject({
+      status: 'rejected'
+    })
+    expect(interChatRates.check(chatId, 'chat-pc').recent).toHaveLength(1)
+    interChatRates.clear()
+  })
+
+  it('recusas com o motivo: sem meta, meta inválido, outros kinds, chat só deste aparelho, host em outro lugar, sessão errada, texto vazio', async () => {
     const { chatId, sid } = newChat()
     const live = newChat({}, 'live')
     const elsewhere = newChat()
@@ -240,10 +263,7 @@ describe('celular como destino (§8.6, 1.26.0)', () => {
         status: 'rejected',
         error: REMOTE_REFUSAL
       })
-    // saltos acima do limite do host (3)
-    expect(
-      await refused(chatId, 'r6', { sessionId: sid, text, meta: meta({ interChatHops: 4 }) })
-    ).toMatchObject({ status: 'rejected', error: expect.stringMatching(/Limite de 3 saltos/) })
+
     // outros kinds, mesmo com meta inter-chat: controle remoto
     for (const [i, kind] of ['force', 'stop', 'queue.force', 'approval', 'fs.list'].entries())
       expect(
