@@ -255,8 +255,9 @@ describe('host local: bloco de raciocínio sem texto do provedor (Messages API)'
     const open = view()!
     const clock = open.reasoningClocks[sid]
     expect(clock.end).toBeUndefined()
-    // nada de texto (o provedor omite o raciocínio): só o relógio
-    expect(open.drafts[sid]).toEqual(draft())
+    // nada de texto (o provedor omite o raciocínio): só o relógio — e o estado do bloco (o que o
+    // stream leva a um controle remoto desde 1.28.0)
+    expect(open.drafts[sid]).toEqual(draft({ thinking: 'open' }))
     expect(draftThinking(open.drafts[sid], clock)).toBe(true)
     expect(draftReasoningUi(open.drafts[sid], clock, clock.start + 1200)).toMatchObject({
       show: true,

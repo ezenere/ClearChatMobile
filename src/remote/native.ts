@@ -41,6 +41,7 @@ export const remote = new RemoteController({
   chatState: (id) => store.chatState(id),
   post: (path, json) => account.http.post(path, json),
   assistantIds: (id) => store.assistantIds(id),
+  assistantRevs: (id) => store.assistantRevs(id),
   loadMessage: (id) => store.message(id),
   live: () => liveHook,
   log

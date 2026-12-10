@@ -84,6 +84,8 @@ const GROUPS = {
       'autoTitle.ts',
       'voiceCallMarks.ts',
       'remoteFs.ts',
+      // 1.28.0: ambiente do host num chat remoto (host.env, models.list, fs.dirs, chat.root)
+      'hostEnv.ts',
       'smartApprove.ts',
       'contextCapture.ts',
       // fase 6: voz (turno adaptativo, política dos preâmbulos/frases de demora/ducking; o portão

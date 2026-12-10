@@ -293,6 +293,7 @@ describe('LiveHistory (§23.5)', () => {
     const calls: Cmd[] = []
     let changed = 0
     const assistants: string[] = []
+    const fresh: boolean[] = []
     let epochSeen: number | null = null
     const h = new LiveHistory({
       chatId: 'c1',
@@ -303,11 +304,30 @@ describe('LiveHistory (§23.5)', () => {
         return { status: 'accepted', epoch: 7, ...(await handler(c)) }
       },
       changed: () => changed++,
-      onAssistant: (m) => assistants.push(m.id),
+      onAssistant: (m, isNew) => {
+        assistants.push(m.id)
+        fresh.push(isNew)
+      },
       onEpoch: (e) => (epochSeen = e)
     })
-    return { h, calls, assistants, changes: () => changed, epoch: () => epochSeen }
+    return { h, calls, assistants, fresh, changes: () => changed, epoch: () => epochSeen }
   }
+
+  it('assistente por rec: nova (fresh) e depois ATUALIZADA (não fresh) — as duas trocam o draft (§11)', async () => {
+    const { h, assistants, fresh } = scripted(({ kind, payload }) => {
+      if (kind === 'history.list' && payload.type === 'chat')
+        return { lseq: 1, items: [chat], next: null }
+      if (kind === 'history.list' && payload.type === 'session')
+        return { lseq: 1, items: [sess], next: null }
+      if (kind === 'history.list') return { lseq: 1, items: [msg('m1', 1, 'oi')], next: null }
+      return {}
+    })
+    await h.start()
+    h.onRec(2, [{ ...msg('m2', 2, 'Achei', 'assistant'), lseq: 2 }])
+    h.onRec(3, [{ ...msg('m2', 2, 'Achei o PR.', 'assistant'), lseq: 3 }])
+    expect(assistants).toEqual(['m2', 'm2'])
+    expect(fresh).toEqual([true, false])
+  })
 
   it('páginas de mensagens, item grande em pedaços, omitido por history.item; vira LoadedChat', async () => {
     const big = {

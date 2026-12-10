@@ -56,6 +56,11 @@ export const COMMAND_KINDS = [
   'branch.select',
   'fs.list',
   'fs.read',
+  // 1.28.0 — ambiente do host no controle remoto (§8.6, "Ambiente do host"): leituras sem janela
+  'host.env',
+  'models.list',
+  'fs.dirs',
+  'chat.root',
   // 1.8.0 — só chats só ao vivo (§23.5, §23.7)
   'history.list',
   'history.changes',
@@ -70,12 +75,29 @@ export type CommandKind = (typeof COMMAND_KINDS)[number]
 export const TRANSFER_KINDS: ReadonlySet<string> = new Set([
   'fs.list',
   'fs.read',
+  // 1.28.0: no mesmo limite de leituras em voo (§8.6)
+  'host.env',
+  'models.list',
+  'fs.dirs',
+  'chat.root',
   'history.list',
   'history.changes',
   'history.item',
   'attach.put',
   'attach.get'
 ])
+
+/**
+ * O host de um chat que roda em OUTRO dispositivo, como o controle remoto o conhece (`ChatState.host`
+ * ou o anúncio ao vivo). `online`: pode receber comandos (§8.6 "só com o host online").
+ */
+export interface HostRef {
+  deviceId: string
+  name: string
+  /** `android`/`ios`/`linux`/`windows`/`macos` (vazio = servidor antigo, tratado como computador). */
+  platform: string
+  online: boolean
+}
 
 export interface CommandResult {
   status: 'accepted' | 'duplicate'

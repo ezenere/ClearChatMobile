@@ -18,7 +18,11 @@ import { host, hostStack, onHostNotice } from './native'
 
 /** Meta extra da mensagem do usuário no envio. */
 export interface SendExtra {
-  /** `meta.voice` do ditado — só nos chats executados aqui (o `send` remoto do §8.6 não leva). */
+  /**
+   * `meta.voice` do ditado: nos chats executados aqui vai ao runner; no controle remoto vai em
+   * `meta.voice` do `send`/`force` (desde 1.28.0, §8.6 — o host valida e grava; hosts < 1.28.0 a
+   * descartam).
+   */
   voice?: VoiceMessageMeta
   /** Arquivo selecionado (1.13.0): `meta: { openFile }` do `send`/`force` (§8.6). */
   openFile?: OpenFileMeta | null

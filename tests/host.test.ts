@@ -150,7 +150,12 @@ describe('controle remoto recusado', () => {
     const keys = { userId: h.server.userId, sk: h.desk.sk }
     for (const [kind, payload] of [
       ['send', { sessionId: sid, text: 'do PC', attachments: [], skills: [], createdAt: 1 }],
-      ['fs.list', { chatId, path: '' }]
+      ['fs.list', { chatId, path: '' }],
+      // 1.28.0: o ambiente do host também é recusado (o celular só é controle remoto aqui)
+      ['host.env', { chatId }],
+      ['models.list', { chatId, providerId: 'p1' }],
+      ['fs.dirs', { chatId, path: '' }],
+      ['chat.root', { chatId, path: '/tmp' }]
     ] as const) {
       const cmdId = `cmd-${kind}`
       const env = await sealCommand(keys.sk.stream, keys.userId, chatId, cmdId, {

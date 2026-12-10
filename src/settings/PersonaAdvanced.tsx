@@ -74,7 +74,16 @@ export function autoCompactText(cfg: Partial<ChatConfig>): string {
  * próprio da automática — 1.21.0 — com a chave na mesma linha; vazio = o da sugestão) e prompt de
  * compactação.
  */
-export function ContextEditor({ cfg, patch, label = plainLabel, where = 'nesta persona' }: Props) {
+export function ContextEditor({
+  cfg,
+  patch,
+  label = plainLabel,
+  where = 'nesta persona',
+  hostWindow
+}: Props & {
+  /** Chat remoto (1.28.0): a janela efetiva que o HOST informou (referência; a manual é do chat). */
+  hostWindow?: string
+}) {
   const st = useStyles()
   const override = cfg.contextWindow != null && cfg.contextWindow > 0
   const pct = Math.round((cfg.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)
@@ -145,6 +154,11 @@ export function ContextEditor({ cfg, patch, label = plainLabel, where = 'nesta p
           }
         />
       </Group>
+      {hostWindow ? (
+        <Text style={st.hostWindow} testID="chat-host-window">
+          {hostWindow}
+        </Text>
+      ) : null}
       {label(
         'Prompt de compactação',
         ['compactPrompt'],
@@ -307,7 +321,18 @@ export function ComputerOptions({ cfg, patch, label = plainLabel }: Props) {
 /** "Bloco de ambiente" (`envInPrompt`): vale no celular E no computador — cada um manda o seu.
  *  No celular é exatamente `environmentBlock()` (sistema Android + aviso de que não há shell nem
  *  arquivos), mostrado aqui por inteiro (nada de texto oculto no system prompt). */
-export function EnvironmentOption({ cfg, patch, label = plainLabel }: Props) {
+export function EnvironmentOption({
+  cfg,
+  patch,
+  label = plainLabel,
+  remoteHost
+}: Props & {
+  /**
+   * Chat que roda em outro dispositivo (1.28.0): o nome do host. O bloco `<environment>` é o DELE
+   * (raiz, SO, shell e regras) e é montado lá — esta prévia (a do celular) não aparece.
+   */
+  remoteHost?: string
+}) {
   const st = useStyles()
   const onSheet = useSurface() === 'sheet'
   return (
@@ -316,26 +341,35 @@ export function EnvironmentOption({ cfg, patch, label = plainLabel }: Props) {
         'Ambiente no system prompt',
         ['envInPrompt'],
         undefined,
-        'Ligado, o celular acrescenta ao system prompt exatamente o texto abaixo (num computador, o bloco de lá traz raiz, SO, shell e regras).'
+        remoteHost
+          ? `Ligado, ${remoteHost} acrescenta ao system prompt o bloco de ambiente dele (raiz, SO, shell e regras) — montado lá, a cada turno.`
+          : 'Ligado, o celular acrescenta ao system prompt exatamente o texto abaixo (num computador, o bloco de lá traz raiz, SO, shell e regras).'
       )}
       <Group>
         <ToggleRow
           title="Bloco de ambiente"
-          help="Sistema (Android) e o aviso de que o celular não tem shell nem arquivos."
+          help={
+            remoteHost
+              ? `O bloco de ambiente é o de ${remoteHost}; este aparelho só liga ou desliga.`
+              : 'Sistema (Android) e o aviso de que o celular não tem shell nem arquivos.'
+          }
           value={!!cfg.envInPrompt}
           onChange={(envInPrompt) => patch({ envInPrompt })}
           testID="persona-env"
         />
       </Group>
-      <Text style={[st.block, onSheet && st.blockOnSheet]} testID="persona-env-text">
-        {environmentBlock()}
-      </Text>
+      {remoteHost ? null : (
+        <Text style={[st.block, onSheet && st.blockOnSheet]} testID="persona-env-text">
+          {environmentBlock()}
+        </Text>
+      )}
     </>
   )
 }
 
 const useStyles = makeStyles((c) => ({
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  hostWindow: { color: c.subtle, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
   // o texto exato do bloco de ambiente: bloco de código na folha (`surface`, raio 12, sem borda)
   block: {
     color: c.muted,

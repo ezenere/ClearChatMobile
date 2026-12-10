@@ -7,6 +7,17 @@ import type { ApprovalItemDecision } from '@shared/approvalPolicy'
 import type { InterChatSendMeta } from '@shared/interChat'
 import { parseOpenFile, type OpenFileMeta } from '@shared/openFile'
 import {
+  parseChatRoot,
+  parseHostDirs,
+  parseHostEnv,
+  parseModelsList,
+  type HostDirs,
+  type HostEnv,
+  type HostEnvCommandKind,
+  type HostEnvRejectCode,
+  type HostModelsList
+} from '@shared/hostEnv'
+import {
   REMOTE_FS_LIMITS,
   type RemoteDirResult,
   type RemoteFsEntry,
@@ -14,10 +25,12 @@ import {
   type RemoteReadResult
 } from '@shared/remoteFs'
 import type { ApiMessage, AttachmentInfo, QuestionAnswer, StoredMessage } from '@shared/types'
+import { sanitizeDictationMeta, type VoiceMessageMeta } from '@shared/voiceCallMarks'
 import { fromB64u, type Subkeys } from '@/crypto'
 import { UserError } from '@/account/errors'
 import type { ChatState } from '@/data/types'
 import { openResult, openStream, sealCommand, type Envelope } from './crypto'
+import type { HostCall, HostCallFailure } from './hostEnv'
 import { LiveMirror, type MirrorTimers, type MirrorView } from './mirror'
 import {
   COMMAND_KINDS,
@@ -26,6 +39,7 @@ import {
   type CommandKind,
   type CommandResult,
   type HostMode,
+  type HostRef,
   type RemoteNotice
 } from './types'
 
@@ -42,8 +56,13 @@ export interface RemoteWs {
  * também traz `rec`/`snapshot.live` para o histórico em memória.
  */
 export interface LiveHook {
-  /** Entrada da lista ao vivo (null = não é um chat ao vivo conhecido). */
-  entry(chatId: string): { hostName: string; online: boolean } | null
+  /**
+   * Entrada da lista ao vivo (null = não é um chat ao vivo conhecido). `hostId`/`platform` = o host
+   * do anúncio (1.28.0: o ambiente do host é guardado por host e a plataforma decide a dedução).
+   */
+  entry(
+    chatId: string
+  ): { hostName: string; online: boolean; hostId?: string; platform?: string } | null
   /** Evento do stream decifrado de um chat ao vivo (depois do espelho). */
   onStream(chatId: string, epoch: number, payload: Record<string, unknown>): void
 }
@@ -58,6 +77,11 @@ export interface RemoteDeps {
   post: (path: string, json: unknown) => Promise<unknown>
   /** Ids das mensagens assistant do chat (para trocar o draft pela mensagem persistida). */
   assistantIds: (chatId: string) => string[]
+  /**
+   * Ids e revisões (`rev` do registro) das mensagens assistant do chat: a mensagem ATUALIZADA
+   * também troca o draft dela. Ausente = só as novas (pelos ids).
+   */
+  assistantRevs?: (chatId: string) => { id: string; rev: number }[]
   loadMessage: (id: string) => StoredMessage | null
   uuid?: () => string
   now?: () => number
@@ -141,7 +165,8 @@ export class RemoteController {
   private pending = new Map<string, PendingCmd>()
   private resyncAt = new Map<string, number>()
   private dropShown = new Set<string>()
-  private knownAssistant = new Set<string>()
+  /** Mensagens assistant do chat aberto já vistas: id → revisão do registro. */
+  private knownAssistant = new Map<string, number>()
   private streamChain: Promise<void> = Promise.resolve()
   private listeners = new Set<() => void>()
   private noticeListeners = new Set<(n: RemoteNotice) => void>()
@@ -222,6 +247,29 @@ export class RemoteController {
     const live = this.d.live?.()?.entry(chatId)
     if (live) return live.hostName
     return this.d.chatState(chatId)?.host?.name ?? 'outro dispositivo'
+  }
+
+  /**
+   * O host do chat quando ele roda em OUTRO dispositivo (online ou só ao vivo); null = este aparelho
+   * executa (ou o chat não tem host). `online` = pode receber comandos (§8.6).
+   */
+  hostRef(chatId: string): HostRef | null {
+    const live = this.d.live?.()?.entry(chatId)
+    if (live)
+      return {
+        deviceId: live.hostId ?? '',
+        name: live.hostName,
+        platform: live.platform ?? '',
+        online: live.online
+      }
+    const h = this.d.chatState(chatId)?.host
+    if (!h || h.device_id === this.d.deviceId()) return null
+    return {
+      deviceId: h.device_id,
+      name: h.name,
+      platform: h.platform ?? '',
+      online: h.status === 'online'
+    }
   }
 
   // ---------------- WebSocket ----------------
@@ -317,7 +365,7 @@ export class RemoteController {
     this.disposeMirror()
     if (prev && this.connected)
       void this.d.ws.request('stream.unsubscribe', { chat_ids: [prev] }).catch(() => undefined)
-    this.knownAssistant = new Set(chatId ? this.d.assistantIds(chatId) : [])
+    this.knownAssistant = new Map(chatId ? this.assistantRevs(chatId) : [])
     if (chatId && this.connected)
       // o servidor pede o snapshot ao host
       this.subscribedP = this.d.ws
@@ -353,10 +401,10 @@ export class RemoteController {
     if (this.active === chatId) this.mirror?.endTurn()
   }
 
-  /** Mensagem do assistente chegou num `rec` (chat ao vivo): troca o draft (§23.6). */
-  onLiveAssistant(chatId: string, msg: StoredMessage): void {
+  /** Mensagem do assistente (nova ou atualizada) chegou num `rec` (chat ao vivo): troca o draft (§23.6). */
+  onLiveAssistant(chatId: string, msg: StoredMessage, fresh = true): void {
     if (this.active !== chatId || !this.mirror) return
-    this.mirror.onPersistedAssistant(msg)
+    this.mirror.onPersistedAssistant(msg, fresh)
   }
 
   /** Esquece o espelho de um chat ao vivo (saiu da lista / epoch novo). */
@@ -419,21 +467,29 @@ export class RemoteController {
   }
 
   /**
-   * Registros do chat aberto mudaram: mensagens assistant novas trocam o draft (o stream é mais
-   * rápido que o push; sem isso o texto sumiria entre o fim da resposta e a chegada da mensagem).
+   * Registros do chat aberto mudaram: mensagens assistant novas — ou atualizadas (outra revisão) —
+   * trocam o draft (o stream é mais rápido que o push; sem isso o texto sumiria entre o fim da
+   * resposta e a chegada da mensagem).
    */
   onChatData(chatId: string): void {
     if (chatId !== this.active) return
-    const fresh: StoredMessage[] = []
-    for (const id of this.d.assistantIds(chatId)) {
-      if (this.knownAssistant.has(id)) continue
-      this.knownAssistant.add(id)
+    const got: { m: StoredMessage; fresh: boolean }[] = []
+    for (const [id, rev] of this.assistantRevs(chatId)) {
+      const known = this.knownAssistant.get(id)
+      if (known === rev) continue
+      this.knownAssistant.set(id, rev)
       const m = this.d.loadMessage(id)
-      if (m) fresh.push(m)
+      if (m) got.push({ m, fresh: known === undefined })
     }
     if (!this.mirror) return
-    fresh.sort((a, b) => a.seq - b.seq)
-    for (const m of fresh) this.mirror.onPersistedAssistant(m)
+    got.sort((a, b) => a.m.seq - b.m.seq)
+    for (const { m, fresh } of got) this.mirror.onPersistedAssistant(m, fresh)
+  }
+
+  private assistantRevs(chatId: string): [string, number][] {
+    return this.d.assistantRevs
+      ? this.d.assistantRevs(chatId).map((r) => [r.id, r.rev])
+      : this.d.assistantIds(chatId).map((id) => [id, 0])
   }
 
   // ---------------- comandos (§8.6) ----------------
@@ -624,18 +680,24 @@ export class RemoteController {
      * `openFile` = arquivo selecionado (1.13.0, §4.3.8/§8.6): o caminho do arquivo aberto no
      * visualizador do host, como o host o deu (absoluto) — vai em `meta: { openFile }` sem `kind`;
      * o host valida e normaliza pela raiz DELE. Hosts < 1.13.0 descartam o `meta` (o modelo não vê o
-     * arquivo). Inválido → o comando vai sem ele.
+     * arquivo). Inválido → o comando vai sem ele. `voice` (1.28.0) = a marca do texto ditado
+     * (`{ source: 'dictation', durationMs?, sttModel? }`), em `meta.voice`; inválida → vai sem ela.
      */
-    extra?: { openFile?: OpenFileMeta | null }
+    extra?: { openFile?: OpenFileMeta | null; voice?: VoiceMessageMeta | null }
   ): Promise<CommandResult> {
     const of = extra?.openFile ? parseOpenFile(extra.openFile) : null
+    // 1.28.0: o texto ditado neste aparelho leva `meta.voice` (o ditado roda aqui, onde a pessoa
+    // fala; o host valida e grava em `MessageMeta.voice`). Hosts < 1.28.0 a descartam.
+    const voice = extra?.voice ? sanitizeDictationMeta(extra.voice) : null
     return this.command(chatId, force ? 'force' : 'send', {
       sessionId,
       text,
       attachments,
       skills,
       createdAt: this.now(),
-      ...(of ? { meta: { openFile: of } } : {})
+      ...(of || voice
+        ? { meta: { ...(of ? { openFile: of } : {}), ...(voice ? { voice } : {}) } }
+        : {})
     })
   }
   /**
@@ -807,7 +869,11 @@ export class RemoteController {
     return this.fsFail(chatId, 'error', error || `O host (${name}) recusou o pedido.`)
   }
 
-  private fsFailure(chatId: string, e: unknown): RemoteFsFailure {
+  private fsFailure(
+    chatId: string,
+    e: unknown,
+    serverOldText = 'O servidor do sync ainda não permite ver arquivos do host — atualize o servidor.'
+  ): RemoteFsFailure {
     const name = this.hostName(chatId)
     if (e instanceof RemoteError) {
       if (e.code === 'host_offline')
@@ -826,12 +892,7 @@ export class RemoteController {
       if (e.code === 'chat_diverged')
         return this.fsFail(chatId, 'error', 'Este chat está divergente: resolva antes.')
       // servidor < 1.3.0 recusa o kind desconhecido
-      if (e.code === 'invalid_request')
-        return this.fsFail(
-          chatId,
-          'unsupported',
-          'O servidor do sync ainda não permite ver arquivos do host — atualize o servidor.'
-        )
+      if (e.code === 'invalid_request') return this.fsFail(chatId, 'unsupported', serverOldText)
       if (e.code === 'disconnected' || e.code === 'timeout')
         return this.fsFail(
           chatId,
@@ -928,6 +989,115 @@ export class RemoteController {
     } catch (e) {
       return this.fsFailure(chatId, e)
     }
+  }
+
+  // ---------------- ambiente do host (host.env / models.list / fs.dirs / chat.root, §8.6) ----------------
+
+  private envFail(
+    chatId: string,
+    reason: HostCallFailure['reason'],
+    message: string,
+    extra: { code?: HostEnvRejectCode; by?: 'server' } = {}
+  ): HostCallFailure {
+    return { ...this.fsFail(chatId, reason, message), ...extra }
+  }
+
+  /** Recusa do host a um comando do ambiente (`rejected` + `code` do §8.6). */
+  private envRejected(chatId: string, r: Record<string, unknown>): HostCallFailure {
+    const name = this.hostName(chatId)
+    const error = typeof r.error === 'string' ? r.error : ''
+    // host < 1.28.0: "comando desconhecido: host.env" (e os outros três)
+    if (/^comando desconhecido: /.test(error))
+      return this.envFail(
+        chatId,
+        'unsupported',
+        `O host (${name}) usa uma versão antiga do ClearChat — atualize o app nele para usar o ambiente dele.`
+      )
+    if (error === 'not_host')
+      return this.envFail(chatId, 'host-offline', `${name} não é mais o host deste chat.`)
+    const code =
+      r.code === 'missing' ||
+      r.code === 'unavailable' ||
+      r.code === 'denied' ||
+      r.code === 'invalid'
+        ? (r.code as HostEnvRejectCode)
+        : undefined
+    const reason = code === 'denied' ? 'denied' : code === 'missing' ? 'missing' : 'error'
+    return this.envFail(chatId, reason, error || `O host (${name}) recusou o pedido.`, {
+      ...(code ? { code } : {})
+    })
+  }
+
+  /** Um comando do ambiente: só com o host online; recusa/rede viram falha legível. Nunca lança. */
+  private async envCall(
+    chatId: string,
+    kind: HostEnvCommandKind,
+    payload: Record<string, unknown>
+  ): Promise<HostCall<{ r: Record<string, unknown> }>> {
+    const pre = this.fsPrecheck(chatId)
+    if (pre) return pre
+    try {
+      const r = await this.commandResult(
+        chatId,
+        kind,
+        { chatId, ...payload },
+        this.t.fsMs,
+        `O host (${this.hostName(chatId)}) não respondeu a tempo.`
+      )
+      if (r.status !== 'accepted') return this.envRejected(chatId, r)
+      return { ok: true, r }
+    } catch (e) {
+      const f = this.fsFailure(
+        chatId,
+        e,
+        'O servidor do sync ainda não conhece o ambiente do host — atualize o servidor.'
+      )
+      // servidor < 1.28.0 recusa o kind: o controle remoto trata como host antigo
+      return f.reason === 'unsupported' ? { ...f, by: 'server' as const } : f
+    }
+  }
+
+  /** `host.env`: o ambiente do host para as configurações do chat. */
+  async hostEnv(chatId: string): Promise<HostCall<{ env: HostEnv }>> {
+    const c = await this.envCall(chatId, 'host.env', {})
+    if (!c.ok) return c
+    const env = parseHostEnv(c.r)
+    return env ? { ok: true, env } : this.envFail(chatId, 'error', 'Resposta inválida do host.')
+  }
+
+  /** `models.list`: os modelos de um provedor como o host os vê (`refresh` = buscar de novo). */
+  async modelsList(
+    chatId: string,
+    providerId: string,
+    refresh = false
+  ): Promise<HostCall<{ list: HostModelsList }>> {
+    const c = await this.envCall(chatId, 'models.list', {
+      providerId,
+      ...(refresh ? { refresh: true } : {})
+    })
+    if (!c.ok) return c
+    const list = parseModelsList(c.r)
+    return list && list.providerId === providerId
+      ? { ok: true, list }
+      : this.envFail(chatId, 'error', 'Resposta inválida do host.')
+  }
+
+  /** `fs.dirs`: pastas do host para escolher a raiz (vazio = a raiz atual do chat, ou a home). */
+  async fsDirs(chatId: string, path: string): Promise<HostCall<{ dirs: HostDirs }>> {
+    const c = await this.envCall(chatId, 'fs.dirs', { path: String(path ?? '') })
+    if (!c.ok) return c
+    const dirs = parseHostDirs(c.r)
+    return dirs ? { ok: true, dirs } : this.envFail(chatId, 'error', 'Resposta inválida do host.')
+  }
+
+  /** `chat.root`: troca a raiz do chat no host (como "Alterar…" na tela dele). */
+  async chatRoot(chatId: string, path: string): Promise<HostCall<{ cwd: string }>> {
+    const c = await this.envCall(chatId, 'chat.root', { path: String(path ?? '') })
+    if (!c.ok) return c
+    const root = parseChatRoot(c.r)
+    return root
+      ? { ok: true, cwd: root.cwd }
+      : this.envFail(chatId, 'error', 'Resposta inválida do host.')
   }
 
   // ---------------- host (§8.9) e divergência (§9.3) ----------------

@@ -3,9 +3,12 @@
 // na tela até a mensagem persistida chegar (como o HostController do desktop). Puro: sem rede nem
 // React — a tela lê `view` (imutável, troca a cada mudança).
 // Relógio do raciocínio por sessão (= `reasoningClocks` do store do desktop): o "Pensando… · N s"
-// do rascunho. O draft do stream não traz marcas (§11) — o relógio começa quando o raciocínio
-// aparece aqui; o host DESTE aparelho passa as marcas do runner (`setDraftMarks`), o que também
-// cobre o bloco de raciocínio sem texto da Messages API (`display: "omitted"`).
+// do rascunho. O draft do stream não traz marcas (§11) — o relógio começa quando o raciocínio (ou o
+// `thinking: 'open'` do stream, desde 1.28.0 — o bloco sem texto do `display: "omitted"`) aparece
+// aqui e para no `'closed'`/na resposta; o host DESTE aparelho passa as marcas do runner
+// (`setDraftMarks`).
+// Mensagem gravada que chega antes do fim do stream (ou um `snapshot` atrasado com o draft dela): o
+// resto daquela resposta não volta à tela (= Mirror.hidden/shown do HostController do desktop).
 import { toBranchSel, type BranchSel } from '@shared/branches'
 import type {
   ApprovalRequest,
@@ -20,10 +23,14 @@ import type {
 } from '@shared/types'
 import {
   applyDraftDelta,
+  continuesDraft,
+  draftAlreadyShown,
   draftMatchesMessage,
+  snapshotDraft,
   toStreamDraft,
   type DraftDelta,
-  type DraftState
+  type DraftState,
+  type ShownMessage
 } from '@vendor/desktop/sync/stream'
 import { nextReasoningClock, type ReasoningClock } from '@vendor/renderer/reasoning'
 
@@ -90,6 +97,8 @@ export interface MirrorDeps {
 
 /** Teto para um draft encerrado esperar a mensagem persistida (o push leva ~1 s). */
 export const ENDED_DRAFT_HOLD_MS = 8_000
+/** Quantas mensagens gravadas o espelho lembra por sessão (`shown`). */
+const SHOWN_PER_SESSION = 4
 
 export const BUSY_STATUS: ReadonlySet<string> = new Set([
   'running',
@@ -106,7 +115,7 @@ const defaultTimers: MirrorTimers = {
 
 type SnapshotSession = {
   status: string
-  draft: StreamDraft | null
+  draft: unknown
   tools?: Record<string, ToolRun>
   compaction?: CompactionState | null
 }
@@ -126,6 +135,16 @@ export class LiveMirror {
   /** O relógio (parado) de cada draft encerrado ainda na tela. */
   private endedClocks = new WeakMap<StreamDraft, ReasoningClock>()
   private endedTimers = new Map<string, unknown>()
+  /**
+   * `streamId` das respostas ao vivo cuja mensagem gravada chegou ANTES do fim do stream: a mensagem
+   * já está na tela, então o resto dessa resposta (deltas, `snapshot`, `draft.end`) não aparece.
+   */
+  private hidden = new Set<string>()
+  /** Mensagens assistant gravadas que chegaram (as últimas por sessão) — ver `draftAlreadyShown`. */
+  private shown = new Map<string, ShownMessage[]>()
+  /** Relógio do espelho (ordem de chegada) e quando o draft ao vivo de cada sessão começou. */
+  private tick = 0
+  private since = new Map<string, number>()
   private tools = new Map<string, Map<string, ToolRun>>()
   private compaction = new Map<string, CompactionState>()
   private queues = new Map<string, QueuedMessage[]>()
@@ -217,11 +236,14 @@ export class LiveMirror {
     else this.clocks.delete(sid)
   }
 
-  /** O draft ao vivo saiu (encerrado, trocado pela mensagem, sessão apagada): sem relógio/marcas. */
+  /** O draft ao vivo saiu (encerrado, sessão apagada): sem relógio/marcas. */
   private dropLive(sid: string): void {
+    const live = this.drafts.get(sid)
+    if (live) this.hidden.delete(live.streamId)
     this.drafts.delete(sid)
     this.clocks.delete(sid)
     this.marks.delete(sid)
+    this.since.delete(sid)
   }
 
   private apply(kind: string, p: Record<string, unknown>): void {
@@ -238,8 +260,12 @@ export class LiveMirror {
           this.d.resync()
           return
         }
-        // resposta nova: as marcas da anterior não valem mais
-        if (cur?.streamId !== next.streamId) this.marks.delete(d.sessionId)
+        if (cur?.streamId !== next.streamId) {
+          // resposta nova: as marcas da anterior não valem mais
+          this.marks.delete(d.sessionId)
+          if (cur) this.hidden.delete(cur.streamId)
+          this.since.set(d.sessionId, ++this.tick)
+        }
         this.drafts.set(d.sessionId, next)
         this.updateClock(d.sessionId)
         return
@@ -330,14 +356,24 @@ export class LiveMirror {
       if (!s || typeof s !== 'object') continue
       seen.add(sid)
       this.status.set(sid, s.status as SessionStatus)
-      if (s.draft) {
+      // só os campos do protocolo (com `thinking`, sem marcas do relógio do host)
+      const sd = snapshotDraft(s.draft)
+      if (sd) {
         const cur = this.drafts.get(sid)
-        this.drafts.set(sid, {
-          streamId: cur?.streamId ?? '',
-          content: s.draft.content ?? '',
-          reasoning: s.draft.reasoning ?? '',
-          toolCalls: (s.draft.toolCalls ?? []).map((t) => ({ ...t }))
-        })
+        // a mesma resposta continua (os próximos deltas dela valem); senão, outra resposta
+        const same = !!cur && continuesDraft(cur, sd)
+        const st: DraftState = { ...sd, streamId: same ? cur!.streamId : '' }
+        if (!same) {
+          if (cur) this.hidden.delete(cur.streamId)
+          this.marks.delete(sid)
+          this.since.set(sid, ++this.tick)
+          // snapshot atrasado com o draft de uma mensagem que já está na tela: não volta
+          if (draftAlreadyShown(sd, this.shown.get(sid) ?? [])) {
+            st.streamId = `snapshot:${this.tick}`
+            this.hidden.add(st.streamId)
+          }
+        }
+        this.drafts.set(sid, st)
         this.updateClock(sid)
       } else if (this.drafts.has(sid)) {
         // o `draft.end` se perdeu: como se tivesse chegado
@@ -365,30 +401,58 @@ export class LiveMirror {
   }
 
   /**
-   * Mensagem assistant persistida chegou (sync): some o draft daquela sessão (§11) — o encerrado
-   * que ela substitui (e os mais velhos); o ao vivo só se for a resposta dela (`draft.end` perdido).
+   * Mensagem assistant persistida chegou — nova ou atualizada (`fresh` = nova), pelos registros
+   * (chat online) ou pelo `rec`/history.* (chat só ao vivo): some o draft daquela sessão (§11) — o
+   * encerrado que ela substitui (e os mais velhos); o ao vivo só se for a resposta dela (a mensagem
+   * chegou antes do fim do stream: o resto dessa resposta fica escondido). A sintética (nova, sem
+   * texto para comparar) troca o último draft.
    */
-  onPersistedAssistant(msg: StoredMessage): void {
+  onPersistedAssistant(msg: StoredMessage, fresh = true): void {
     if (this.disposed || msg.message.role !== 'assistant') return
     const sid = msg.sessionId
-    const synthetic = !!msg.meta.synthetic
+    const synthetic = fresh && !!msg.meta.synthetic
+    const before = this.shownRef(sid)
+    let claimed = false
     const list = this.ended.get(sid)
     if (list?.length) {
       const i = synthetic
         ? list.length - 1
         : list.findIndex((d) => draftMatchesMessage(d, msg.message))
-      if (i < 0) return
-      list.splice(0, i + 1)
-      if (list.length) this.armEnded(sid)
-      else this.dropEnded(sid)
-      this.touch()
-      return
+      if (i >= 0) {
+        claimed = true
+        list.splice(0, i + 1)
+        if (list.length) this.armEnded(sid)
+        else this.dropEnded(sid)
+      }
     }
     const live = this.drafts.get(sid)
-    if (live && (synthetic || draftMatchesMessage(toStreamDraft(live), msg.message))) {
-      this.dropLive(sid)
-      this.touch()
+    if (live && !this.hidden.has(live.streamId)) {
+      const d = toStreamDraft(live)
+      const mine = claimed
+        ? // já trocou um encerrado: o ao vivo só se for uma cópia dele (snapshot atrasado) — pelo
+          // id das tool calls; a resposta seguinte pode repetir o texto
+          draftAlreadyShown(d, [{ message: msg.message, at: this.tick, claimed: true }])
+        : synthetic ||
+          (!!(d.content.trim() || d.toolCalls.length) && draftMatchesMessage(d, msg.message))
+      if (mine) {
+        claimed = true
+        this.hidden.add(live.streamId)
+      }
     }
+    if (fresh) {
+      const shown = this.shown.get(sid) ?? []
+      shown.push({ message: msg.message, at: ++this.tick, ...(claimed ? { claimed } : {}) })
+      this.shown.set(sid, shown.slice(-SHOWN_PER_SESSION))
+    }
+    if (this.shownRef(sid) !== before) this.touch()
+  }
+
+  /** O objeto do draft que a tela mostra (o 1º encerrado ou o ao vivo visível) — mudou? */
+  private shownRef(sid: string): StreamDraft | null {
+    const ended = this.ended.get(sid)
+    if (ended?.length) return ended[0]
+    const live = this.drafts.get(sid)
+    return live && !this.hidden.has(live.streamId) ? live : null
   }
 
   /** Fim do turno no host (janela fechou): some o que é só ao vivo e volta o status gravado. */
@@ -400,6 +464,9 @@ export class LiveMirror {
     this.clocks.clear()
     this.marks.clear()
     this.ended.clear()
+    this.hidden.clear()
+    this.shown.clear()
+    this.since.clear()
     this.tools.clear()
     this.status.clear()
     this.touch()
@@ -416,8 +483,12 @@ export class LiveMirror {
   private endLiveDraft(sid: string): void {
     const had = this.drafts.get(sid)
     const clock = this.clocks.get(sid)?.clock
+    const since = this.since.get(sid)
+    const hidden = !!had && this.hidden.has(had.streamId)
     this.dropLive(sid)
-    if (had && (had.content.trim() || had.toolCalls.length)) {
+    // a mensagem desta resposta já está na tela (chegou antes do fim do stream): nada fica para trás
+    if (!had || hidden || draftAlreadyShown(had, this.shown.get(sid) ?? [], since)) return
+    if (had.content.trim() || had.toolCalls.length) {
       const list = this.ended.get(sid) ?? []
       const ended = toStreamDraft(had)
       // o relógio para onde estava (a resposta já começou: tem `end`)
@@ -460,9 +531,10 @@ export class LiveMirror {
         if (c) reasoningClocks[sid] = c
       } else {
         const live = this.drafts.get(sid)
-        if (live) drafts[sid] = toStreamDraft(live)
+        if (!live || this.hidden.has(live.streamId)) continue
+        drafts[sid] = toStreamDraft(live)
         const c = this.clocks.get(sid)?.clock
-        if (live && c) reasoningClocks[sid] = c
+        if (c) reasoningClocks[sid] = c
       }
     }
     const tools: Record<string, Record<string, ToolRun>> = {}

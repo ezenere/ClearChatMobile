@@ -33,8 +33,8 @@ export interface HistoryDeps {
   command: (kind: HistoryKind, payload: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** O espelho mudou (a tela relê `loaded`). */
   changed: () => void
-  /** Mensagem do assistente nova/alterada depois de carregado (troca o draft, §11). */
-  onAssistant?: (m: StoredMessage) => void
+  /** Mensagem do assistente nova (`fresh`) ou alterada depois de carregado (troca o draft, §11). */
+  onAssistant?: (m: StoredMessage, fresh: boolean) => void
   /** Um resultado veio com outro epoch: o dono descarta este histórico e recomeça (§23.5.5). */
   onEpoch?: (epoch: number) => void
   log?: (msg: string) => void
@@ -339,6 +339,7 @@ export class LiveHistory {
       return 'fetch'
     }
     if (cur && cur.lseq === it.lseq && cur.data && !cur.deleted) return 'stale'
+    const fresh = !cur?.data || cur.deleted
     if (it.type === 'message' && !cur?.data) this.loadedCount++
     this.items.set(key, { type: it.type, id: it.id, lseq: it.lseq, deleted: false, data: it.data })
     if (
@@ -346,7 +347,7 @@ export class LiveHistory {
       it.type === 'message' &&
       (it.data.message as { role?: unknown } | undefined)?.role === 'assistant'
     )
-      this.d.onAssistant?.(messageFromPlain(it.id, it.data))
+      this.d.onAssistant?.(messageFromPlain(it.id, it.data), fresh)
     return 'ok'
   }
 

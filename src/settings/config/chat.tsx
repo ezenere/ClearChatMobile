@@ -16,6 +16,13 @@
 // com a nota de que o celular não as manda ao modelo. Tools compactadas (1.11.0) e busca nativa
 // (1.12.0): Tools → Envio das tools e o chip/definição de cada tool. Os campos que o celular não edita
 // aparecem só para leitura, cada um na seção dele no desktop.
+// Chat que roda em OUTRO dispositivo (online com host remoto ou só ao vivo, protocolo 1.28.0 —
+// §8.6 "Ambiente do host"): este celular é só o controle remoto. Os valores seguem sendo os do chat;
+// o que depende da máquina vem do host (`host.env`/`models.list`/`fs.dirs`/`chat.root`): provedores
+// utilizáveis e modelos (com a `ModelInfo` dele), parâmetros e níveis de raciocínio, janela, raiz,
+// sandbox, skills e os grupos de tools pelo tipo de aparelho DO HOST. Não existem aqui as prévias da
+// request montadas com o ambiente deste aparelho (definição das tools, "O que vai junto", chips de
+// compactação, bloco de ambiente) nem a voz do chat; nada de GET /models só por abrir a tela.
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Ionicons from '@expo/vector-icons/Ionicons'
@@ -25,9 +32,10 @@ import { ITEM_LABEL, modeLabel } from '@shared/approvalPolicy'
 import { readUnit, type InheritConfig } from '@shared/chatInherit'
 import { compactToolsOn } from '@shared/compactTools'
 import { DEFAULT_COMPACT_THRESHOLD, DEFAULT_SYSTEM_PROMPT } from '@shared/defaults'
-import { COMPUTER_TOOL_NAMES, withTool } from '@shared/deviceTools'
+import { COMPUTER_TOOL_NAMES, withTool, type DeviceKind } from '@shared/deviceTools'
 import { normalizeMemoryConfig, type MemoryCollection } from '@shared/memory'
 import type { ParamKey } from '@shared/modelParams'
+import { providerKind } from '@shared/providerKinds'
 import { TOOL_NAMES } from '@shared/tools'
 import type { ChatConfig, ReasoningEffort, ToolName } from '@shared/types'
 import { describeError } from '@/account/errors'
@@ -56,8 +64,25 @@ import { engine, store } from '@/data/native'
 import { hostStack } from '@/host/native'
 import { live } from '@/live/native'
 import { useLiveVersion } from '@/live/react'
+import type { EnvView, ModelsView } from '@/remote/hostEnv'
+import { useHostEnv, useHostKey, useHostModels, hostEnv } from '@/remote/hostEnvReact'
+import {
+  dimGroupNote,
+  hostCwdPath,
+  hostKindOf,
+  hostToolGroups,
+  hostWindowText,
+  paramsPlan,
+  PARAMS_HOST_ONLY_NOTE,
+  remoteNote,
+  rootView
+} from '@/remote/hostEnvUi'
 import { remote } from '@/remote/native'
+import type { HostRef } from '@/remote/types'
 import { ComputerToolsGroup } from '@/settings/ComputerTools'
+import { HostRootPage } from '@/settings/HostRoot'
+import { HostSkillsList } from '@/settings/HostSkills'
+import { HostToolGroup } from '@/settings/HostTools'
 import { MemoryConfigEditor, type MemoryEditorPart } from '@/settings/MemoryConfigEditor'
 import { ModelField, chatProvidersOf, useModels, type ModelsState } from '@/settings/ModelPicker'
 import { ParamsEditor } from '@/settings/ParamsEditor'
@@ -80,9 +105,9 @@ import { Chip } from '@/ui/Help'
 import { Sheet, SheetItem } from '@/ui/Sheet'
 import { useToast } from '@/ui/Toast'
 import { makeStyles, radius, spacing, useTheme } from '@/ui/theme'
-import { TreePage } from '../tree/TreePage'
+import { TreePage, type SettingsNode } from '../tree/TreePage'
 import { Group, MemoryBox, TOOL_HELP, countOn, onOff } from './common'
-import { CONFIG_APPROVAL_GROUPS, configTree, type ConfigSpec } from './tree'
+import { CONFIG_APPROVAL_GROUPS, configTree, remoteSpecOf, type ConfigSpec } from './tree'
 
 interface Source {
   title: string
@@ -92,6 +117,9 @@ interface Source {
   /** Chat só ao vivo de outro host: o nome dele (as mudanças vão por `chat.update`). */
   liveHost: string | null
 }
+
+/** Resposta do host mais nova que isto não é pedida de novo ao navegar entre as páginas da config. */
+const RECENT_MS = 30_000
 
 /** Versão que sobe quando o registro deste chat muda (pull, ao vivo, escrita local). */
 function useChatVersion(chatId: string): number {
@@ -163,6 +191,28 @@ function useDraft(
 type Providers = ReturnType<typeof settings.providers>
 type Presets = ReturnType<typeof settings.presets>
 
+/** O ambiente do host de um chat remoto, como a tela o usa. */
+export interface RemoteCtx {
+  host: HostRef
+  /** Tipo de aparelho do HOST (computador/celular). */
+  kind: DeviceKind
+  /** `host.env` (null = nenhuma resposta e nada deduzido: só o valor atual e o ID livre). */
+  view: EnvView | null
+  /** Lista de modelos do provedor do chat, como o host a vê. */
+  models: ModelsView | null
+  /** A raiz que o host publicou no registro/anúncio. */
+  hostCwd: string | null
+  /** Skills do snapshot do stream (host antigo). */
+  snapshotSkills: { name: string; description: string }[]
+}
+
+export interface ToolGroupsCtx {
+  main: ToolName[]
+  mainDim: ToolName[]
+  other: ToolName[]
+  otherDim: boolean
+}
+
 export interface ChatCtx {
   id: string
   src: Source
@@ -187,6 +237,13 @@ export interface ChatCtx {
   toggleTool: (t: ToolName, on: boolean) => void
   /** As tools que o celular executa ("também no celular"). */
   portable: ToolName[]
+  /**
+   * Chat que roda em OUTRO dispositivo (1.28.0): o host e o que ele informou. null = roda neste
+   * celular (nada muda).
+   */
+  remote: RemoteCtx | null
+  /** Os grupos de tools das páginas "phone"/"computer" (pelo tipo de aparelho do host, se remoto). */
+  groups: ToolGroupsCtx
   paramUnits: string[]
   approvalUnits: string[]
 }
@@ -198,6 +255,12 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
   const cv = useChatVersion(id)
   const lv = useLiveVersion()
   const tv = useToolSearchCapsVersion()
+  // chat que roda em outro dispositivo (1.28.0): o host dele dá o ambiente (provedores, modelos,
+  // raiz…); `hostKey` muda com o host e com o estado online/offline dele
+  const hostKey = useHostKey(id)
+  const isRemote = isLive || !!hostKey
+  // cada página da árvore é uma tela com o seu contexto: respostas de poucos segundos não se repetem
+  const envView = useHostEnv(isRemote ? id : null, true, RECENT_MS)
   // as versões são os gatilhos de releitura (o React Compiler memoiza chamadas a objetos externos)
   const src = readAt(sv + cv + lv, () => readSource(id, isLive))
   const providers = readAt(sv, () => settings.providers())
@@ -227,11 +290,22 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
   const provider = eff
     ? (chatProvidersOf(providers).find((p) => p.id === eff.providerId) ?? null)
     : null
-  const models = useModels(provider)
+  // a lista de modelos: do HOST num chat remoto (nada de GET /models só por abrir a tela; as de API
+  // de um host celular/antigo o serviço busca por conta própria), a deste aparelho nos outros
+  const localModels = useModels(isRemote ? null : provider)
+  const hostModels = useHostModels(isRemote ? id : null, provider?.id ?? null, true, RECENT_MS)
+  const models: ModelsState = isRemote
+    ? {
+        pid: provider?.id ?? '',
+        list: hostModels?.models ?? null,
+        error: hostModels?.error ?? null
+      }
+    : localModels
   // busca nativa (1.12.0): o modo efetivo deste chat + modelo (o mesmo resolvedor da request; o
-  // histórico da principal decide a mídia enviada — chats ao vivo de outro host, sem ele)
+  // histórico da principal decide a mídia enviada — chats ao vivo de outro host, sem ele). Num chat
+  // remoto a request é a do host: nada se calcula aqui.
   const toolView = readAt(cv + tv, () => {
-    if (!eff) return null
+    if (!eff || isRemote) return null
     const sid = isLive ? null : (hostStack.repo.chat(id)?.mainSessionId ?? null)
     return toolSearchViewOf({
       cfg: eff,
@@ -268,6 +342,31 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
   const tools = eff.enabledTools ?? []
   const patch = (p: Partial<ChatConfig>) => run(p)
   const own = view.own
+  const portable: ToolName[] = [
+    ...TOOL_NAMES,
+    ...(MOBILE_TOOLS.filter((t) => !TOOL_NAMES.includes(t)) as ToolName[])
+  ].filter((t) => MOBILE_TOOLS.includes(t))
+  const hostRef: HostRef = envView?.host ??
+    hostEnv.hostOf(id) ?? {
+      deviceId: '',
+      name: src.liveHost ?? 'o host',
+      platform: '',
+      online: false
+    }
+  const kind = hostKindOf(hostRef.platform)
+  const hostGroups = hostToolGroups(kind)
+  const remoteCtx: RemoteCtx | null = isRemote
+    ? {
+        host: hostRef,
+        kind,
+        view: envView,
+        models: hostModels,
+        hostCwd: isLive
+          ? (live.entry(id)?.info.hostCwd ?? null)
+          : hostCwdPath(store.getPlain('chat', id)?.hostCwd, hostRef.deviceId),
+        snapshotSkills: remote.view(id)?.skills ?? []
+      }
+    : null
   return {
     id,
     src,
@@ -284,6 +383,15 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
     info:
       models.pid === eff.providerId ? (models.list?.find((m) => m.id === eff.model) ?? null) : null,
     toolView,
+    remote: remoteCtx,
+    groups: remoteCtx
+      ? {
+          main: hostGroups.main,
+          mainDim: hostGroups.mainDim,
+          other: hostGroups.other,
+          otherDim: hostGroups.otherDim
+        }
+      : { main: portable, mainDim: [], other: [...COMPUTER_TOOL_NAMES], otherDim: true },
     cols,
     run,
     patch,
@@ -294,10 +402,7 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
     tools,
     // a lista inteira: as do computador e as desconhecidas ficam (§4.3.6)
     toggleTool: (t, on) => patch({ enabledTools: withTool(tools, t, on) }),
-    portable: [
-      ...TOOL_NAMES,
-      ...(MOBILE_TOOLS.filter((t) => !TOOL_NAMES.includes(t)) as ToolName[])
-    ].filter((t) => MOBILE_TOOLS.includes(t)),
+    portable,
     paramUnits: Object.keys(eff.params ?? {})
       .concat(Object.keys(record.params ?? {}))
       .filter((k) => k !== 'extraBody')
@@ -312,6 +417,34 @@ function useChatCtx(id: string, isLive: boolean): ChatCtx | null {
 }
 
 // ---------------------------------------------------------------- páginas
+
+/** Linha de apoio (fato curto sobre o host) sob um controle. */
+function Hint({ children, testID }: { children: ReactNode; testID?: string }) {
+  const st = useStyles()
+  return (
+    <Text style={st.hint} testID={testID}>
+      {children}
+    </Text>
+  )
+}
+
+/** Topo das configurações de um chat remoto: onde ele roda e o que o host disse (offline, antigo…). */
+function RemoteBanner({ c }: { c: ChatCtx }) {
+  if (!c.remote) return null
+  const note = c.remote.view?.note
+  return (
+    <>
+      <Banner tone="info" testID="chat-remote-note">
+        {remoteNote(c.remote.host.name)}
+      </Banner>
+      {note ? (
+        <Banner tone="warning" testID="chat-remote-env-note">
+          {note}
+        </Banner>
+      ) : null}
+    </>
+  )
+}
 
 function PersonaPage({ c }: { c: ChatCtx }) {
   const st = useStyles()
@@ -552,8 +685,8 @@ const UNITS: Record<string, (c: ChatCtx) => readonly string[]> = {
   'chat/compaction': () => COMPACTION_UNITS,
   'chat/root': () => ['confineToRoot', 'sandboxBash'],
   'chat/signature': () => ['appSignature'],
-  'tools/list/phone': (c) => toolUnits(c.portable),
-  'tools/list/computer': () => toolUnits(COMPUTER_TOOL_NAMES),
+  'tools/list/phone': (c) => toolUnits([...c.groups.main, ...c.groups.mainDim]),
+  'tools/list/computer': (c) => toolUnits(c.groups.other),
   ...Object.fromEntries(
     CONFIG_APPROVAL_GROUPS.map((g) => [
       `tools/approvals/${g.id}`,
@@ -612,6 +745,7 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
               ? `herdado · ${c.view.source('model')}`
               : undefined
           }
+          remoteChat={c.remote ? c.id : undefined}
           testID="chat-model"
         />
       </>
@@ -629,33 +763,38 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
       c.provider && c.eff.model ? (
         <>
           {c.label('Parâmetros', c.paramUnits)}
-          <ParamsEditor
-            provider={c.provider}
-            model={c.eff.model}
-            info={c.info}
-            params={c.eff.params ?? {}}
-            // o objeto inteiro (o `chat.update` troca a chave inteira, §23.7); null = remover
-            onParam={(k, v) =>
-              c.patch({
-                params: { ...(c.eff.params ?? {}), [k]: v ?? null } as ChatConfig['params']
-              })
-            }
-            wrap={(k: ParamKey, row: ReactNode) => (
-              <InheritInline units={[`params.${k}`]} testID={`inherit-mark-param-${k}`}>
-                {row}
-              </InheritInline>
-            )}
-            inheritedEffort={
-              c.view.active
-                ? {
-                    value: c.view.inherited('params.reasoning_effort') as
-                      ReasoningEffort | undefined,
-                    own: c.view.isOwn('params.reasoning_effort'),
-                    revert: () => c.revert(['params.reasoning_effort'])
-                  }
-                : undefined
-            }
-          />
+          {paramsPlan({ remote: !!c.remote, kind: providerKind(c.provider), info: c.info }) ===
+          'host-only' ? (
+            <Hint testID="chat-params-host-only">{PARAMS_HOST_ONLY_NOTE}</Hint>
+          ) : (
+            <ParamsEditor
+              provider={c.provider}
+              model={c.eff.model}
+              info={c.info}
+              params={c.eff.params ?? {}}
+              // o objeto inteiro (o `chat.update` troca a chave inteira, §23.7); null = remover
+              onParam={(k, v) =>
+                c.patch({
+                  params: { ...(c.eff.params ?? {}), [k]: v ?? null } as ChatConfig['params']
+                })
+              }
+              wrap={(k: ParamKey, row: ReactNode) => (
+                <InheritInline units={[`params.${k}`]} testID={`inherit-mark-param-${k}`}>
+                  {row}
+                </InheritInline>
+              )}
+              inheritedEffort={
+                c.view.active
+                  ? {
+                      value: c.view.inherited('params.reasoning_effort') as
+                        ReasoningEffort | undefined,
+                      own: c.view.isOwn('params.reasoning_effort'),
+                      revert: () => c.revert(['params.reasoning_effort'])
+                    }
+                  : undefined
+              }
+            />
+          )}
         </>
       ) : null
   },
@@ -690,7 +829,14 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
   },
   'chat/context': {
     summary: sum('chat/context', (c) => `Bloco de ambiente: ${onOff(c.eff.envInPrompt)}`),
-    render: (c) => <EnvironmentOption cfg={c.eff} patch={c.patch} label={c.label} />
+    render: (c) => (
+      <EnvironmentOption
+        cfg={c.eff}
+        patch={c.patch}
+        label={c.label}
+        remoteHost={c.remote?.host.name}
+      />
+    )
   },
   'chat/compaction': {
     summary: sum(
@@ -698,15 +844,52 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
       (c) =>
         `Sugerir em ${Math.round((c.eff.compactThreshold ?? DEFAULT_COMPACT_THRESHOLD) * 100)}% · ${autoCompactText(c.eff)}`
     ),
-    render: (c) => <ContextEditor cfg={c.eff} patch={c.patch} label={c.label} where="neste chat" />
+    render: (c) => (
+      <ContextEditor
+        cfg={c.eff}
+        patch={c.patch}
+        label={c.label}
+        where="neste chat"
+        hostWindow={
+          c.remote
+            ? hostWindowText({
+                contextWindow: c.remote.view?.env?.contextWindow,
+                status: c.remote.view?.status ?? 'none',
+                host: c.remote.host.name
+              })
+            : undefined
+        }
+      />
+    )
   },
   'chat/root': {
-    summary: sum(
-      'chat/root',
-      (c) =>
-        `Confinar: ${c.eff.confineToRoot !== false ? 'sim' : 'não'} · sandbox: ${c.eff.sandboxBash ? 'sim' : 'não'}`
-    ),
-    render: (c) => <ComputerOptions cfg={c.eff} patch={c.patch} label={c.label} />
+    summary: sum('chat/root', (c) => {
+      const flags = `Confinar: ${c.eff.confineToRoot !== false ? 'sim' : 'não'} · sandbox: ${c.eff.sandboxBash ? 'sim' : 'não'}`
+      if (!c.remote) return flags
+      // a raiz é a do HOST (com a home dele), nunca uma pasta deste aparelho
+      const rv = rootView({
+        view: c.remote.view,
+        hostCwd: c.remote.hostCwd,
+        platform: c.remote.host.platform,
+        host: c.remote.host.name
+      })
+      return [rv.kind === 'phone' ? 'Sem pasta (host celular)' : rv.display, flags]
+        .filter(Boolean)
+        .join(' · ')
+    }),
+    render: (c) =>
+      c.remote ? (
+        <HostRootPage
+          chatId={c.id}
+          view={c.remote.view}
+          hostCwd={c.remote.hostCwd}
+          cfg={c.eff}
+          patch={c.patch}
+          label={c.label}
+        />
+      ) : (
+        <ComputerOptions cfg={c.eff} patch={c.patch} label={c.label} />
+      )
   },
   'chat/signature': {
     summary: sum(
@@ -748,32 +931,65 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
     )
   },
   'tools/list/phone': {
-    summary: sum('tools/list/phone', (c) => countOn(c.portable, c.tools)),
-    render: (c) => (
-      <Group>
-        {c.portable.map((t) => (
-          <View key={t}>
-            <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
-              <ToggleRow
-                title={toolLabel(t)}
-                help={TOOL_HELP[t] ?? locationToolHelp(t)}
-                value={c.tools.includes(t)}
-                onChange={(v) => c.toggleTool(t, v)}
-                testID={`chat-tool-${t}`}
-              />
-              <ToolSendLine
-                name={t}
-                cfg={c.eff}
-                patch={c.patch}
-                enabled={c.tools.includes(t)}
-                view={c.toolView}
-                testID={`chat-tool-send-${t}`}
-              />
-            </InheritInline>
-          </View>
-        ))}
-      </Group>
-    )
+    summary: sum('tools/list/phone', (c) => countOn(c.groups.main, c.tools)),
+    render: (c) =>
+      c.remote ? (
+        <>
+          <HostToolGroup
+            names={c.groups.main}
+            tools={c.tools}
+            onToggle={c.toggleTool}
+            kind={c.remote.kind}
+            rowTestID={(t) => `chat-tool-${t}`}
+            testID="chat-host-tools"
+            wrap={(t, row) => (
+              <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
+                {row}
+              </InheritInline>
+            )}
+          />
+          <HostToolGroup
+            names={c.groups.mainDim}
+            tools={c.tools}
+            onToggle={c.toggleTool}
+            kind={c.remote.kind}
+            dim
+            title="Só no celular"
+            note={dimGroupNote(c.remote.kind, c.remote.host.name)}
+            rowTestID={(t) => `chat-tool-${t}`}
+            testID="chat-host-tools-phone"
+            wrap={(t, row) => (
+              <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
+                {row}
+              </InheritInline>
+            )}
+          />
+        </>
+      ) : (
+        <Group>
+          {c.portable.map((t) => (
+            <View key={t}>
+              <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
+                <ToggleRow
+                  title={toolLabel(t)}
+                  help={TOOL_HELP[t] ?? locationToolHelp(t)}
+                  value={c.tools.includes(t)}
+                  onChange={(v) => c.toggleTool(t, v)}
+                  testID={`chat-tool-${t}`}
+                />
+                <ToolSendLine
+                  name={t}
+                  cfg={c.eff}
+                  patch={c.patch}
+                  enabled={c.tools.includes(t)}
+                  view={c.toolView}
+                  testID={`chat-tool-send-${t}`}
+                />
+              </InheritInline>
+            </View>
+          ))}
+        </Group>
+      )
   },
   'tools/list/other': {
     // só com a compactação ligada (= `OtherToolsGroup`)
@@ -782,20 +998,42 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
     render: (c) => <OtherToolsGroup cfg={c.eff} patch={c.patch} view={c.toolView} />
   },
   'tools/list/computer': {
-    summary: sum('tools/list/computer', (c) => countOn(COMPUTER_TOOL_NAMES, c.tools)),
-    render: (c) => (
-      <ComputerToolsGroup
-        tools={c.tools}
-        onToggle={c.toggleTool}
-        rowTestID={(t) => `chat-tool-${t}`}
-        send={{ cfg: c.eff, patch: c.patch, view: c.toolView }}
-        wrap={(t, row) => (
-          <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
-            {row}
-          </InheritInline>
-        )}
-      />
-    )
+    summary: sum('tools/list/computer', (c) => countOn(c.groups.other, c.tools)),
+    render: (c) =>
+      c.remote ? (
+        <HostToolGroup
+          names={c.groups.other}
+          tools={c.tools}
+          onToggle={c.toggleTool}
+          kind={c.remote.kind}
+          dim={c.groups.otherDim}
+          title={c.groups.otherDim ? 'Só no computador' : 'Do computador'}
+          note={
+            c.groups.otherDim
+              ? dimGroupNote(c.remote.kind, c.remote.host.name)
+              : `Valem neste chat: ${c.remote.host.name} as executa (arquivos, terminal, processos e agendamentos).`
+          }
+          rowTestID={(t) => `chat-tool-${t}`}
+          testID="chat-host-tools-computer"
+          wrap={(t, row) => (
+            <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
+              {row}
+            </InheritInline>
+          )}
+        />
+      ) : (
+        <ComputerToolsGroup
+          tools={c.tools}
+          onToggle={c.toggleTool}
+          rowTestID={(t) => `chat-tool-${t}`}
+          send={{ cfg: c.eff, patch: c.patch, view: c.toolView }}
+          wrap={(t, row) => (
+            <InheritInline units={[`enabledTools.${t}`]} testID={`inherit-mark-tool-${t}`}>
+              {row}
+            </InheritInline>
+          )}
+        />
+      )
   },
   'tools/approvals': {
     summary: sum('tools/approvals', (c) => {
@@ -833,7 +1071,14 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
   ),
   'tools/skills': {
     summary: sum('tools/skills', (c) => read(c, 'skills')),
-    render: (c) => <ReadOnlyUnits c={c} units={['skills']} />
+    render: (c) => (
+      <>
+        <ReadOnlyUnits c={c} units={['skills']} />
+        {c.remote ? (
+          <HostSkillsList view={c.remote.view} snapshot={c.remote.snapshotSkills} />
+        ) : null}
+      </>
+    )
   },
   'tools/smart': {
     summary: sum('tools/smart', (c) => read(c, 'smartApprove')),
@@ -856,6 +1101,7 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
           onChange={(toolsCompact) => c.patch({ toolsCompact })}
           sent={c.portable.filter((t) => c.tools.includes(t))}
           view={c.toolView}
+          preview={!c.remote}
           wrap={(row) => (
             <InheritInline units={['toolsCompact']} testID="inherit-mark-toolsCompact">
               {row}
@@ -894,10 +1140,30 @@ const CHAT_SPEC: ConfigSpec<ChatCtx> = {
   'memory/subagents': { render: memoryPart('subagents') }
 }
 
-const CHAT_TREE = configTree(CHAT_SPEC, {
+const CHAT_TREE_ROOT = {
   title: 'Configurações do chat',
   help: 'O que você não muda aqui acompanha a persona ao vivo (Chat → Persona). ↺ neste chat = campo deste chat; tocar mostra o valor que voltaria e “Voltar a herdar”.'
-})
+}
+const CHAT_TREE = configTree(CHAT_SPEC, CHAT_TREE_ROOT)
+
+/**
+ * Chat que roda em outro dispositivo: as mesmas páginas, sem a voz e sem as prévias da request
+ * (`remoteSpecOf`), com os grupos de tools nomeados pelo tipo de aparelho do HOST.
+ */
+const remoteTree = (kind: DeviceKind): SettingsNode<ChatCtx> => {
+  const titles = hostToolGroups(kind).titles
+  return configTree(
+    remoteSpecOf(CHAT_SPEC, {
+      'tools/list/phone': { title: titles.main },
+      'tools/list/computer': { title: titles.other }
+    }),
+    CHAT_TREE_ROOT
+  )
+}
+const CHAT_TREE_REMOTE: Record<DeviceKind, SettingsNode<ChatCtx>> = {
+  computer: remoteTree('computer'),
+  phone: remoteTree('phone')
+}
 
 /** Uma página das configurações do chat (`path` vazio = a raiz, com a busca). */
 export function ChatConfigScreen({ path }: { path: string[] }) {
@@ -918,7 +1184,7 @@ export function ChatConfigScreen({ path }: { path: string[] }) {
   return (
     <ChatInheritProvider value={c.inherit}>
       <TreePage
-        root={CHAT_TREE}
+        root={c.remote ? CHAT_TREE_REMOTE[c.remote.kind] : CHAT_TREE}
         ctx={c}
         path={path}
         base={`/chat-config/${id}`}
@@ -926,9 +1192,12 @@ export function ChatConfigScreen({ path }: { path: string[] }) {
         searchPlaceholder="Procurar nas configurações do chat"
         testID={path.length ? `screen-chat-config-${path.join('-')}` : 'screen-chat-config'}
         top={
-          <Text style={st.chatTitle} numberOfLines={2}>
-            {c.src.title}
-          </Text>
+          <>
+            <Text style={st.chatTitle} numberOfLines={2}>
+              {c.src.title}
+            </Text>
+            <RemoteBanner c={c} />
+          </>
         }
       />
     </ChatInheritProvider>
@@ -936,6 +1205,7 @@ export function ChatConfigScreen({ path }: { path: string[] }) {
 }
 
 const useStyles = makeStyles((c) => ({
+  hint: { color: c.subtle, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
   chatTitle: {
     color: c.fg,
     fontSize: 17,

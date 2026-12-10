@@ -55,7 +55,9 @@ import { activityOf, liveActivity } from '@/chat/activity'
 import { BUSY_STATUS, liveStatus } from '@/remote/mirror'
 import { remote } from '@/remote/react'
 import { setOpenChat } from '@/push/task'
-import { ModelPicker, useModels } from '@/settings/ModelPicker'
+import { useHostEnv, useHostModels } from '@/remote/hostEnvReact'
+import { pickerPlan, providerChoices } from '@/remote/hostEnvUi'
+import { ModelPicker } from '@/settings/ModelPicker'
 import { Button, IconButton } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/Dialog'
 import { BottomInset } from '@/ui/BottomBar'
@@ -429,7 +431,13 @@ export default function LiveChatScreen() {
           input.attachments.map((a) => a.info),
           input.skills,
           input.force && busy,
-          input.openFile ? { openFile: input.openFile } : undefined
+          // arquivo selecionado (1.13.0) e marca do texto ditado (1.28.0, `meta.voice`)
+          input.openFile || input.voice
+            ? {
+                ...(input.openFile ? { openFile: input.openFile } : {}),
+                ...(input.voice ? { voice: input.voice } : {})
+              }
+            : undefined
         )
         if (r.queued && !input.force) toast('Na fila — vai no próximo passo do agente.', 'info')
         return true
@@ -471,8 +479,23 @@ export default function LiveChatScreen() {
   const cfg = (loaded?.chat.config ?? {}) as { providerId?: unknown; model?: unknown }
   const curProvider = typeof cfg.providerId === 'string' ? cfg.providerId : ''
   const curModel = typeof cfg.model === 'string' ? cfg.model : ''
-  const pickerProvider = providers.find((p) => p.id === (pickProvider || curProvider)) ?? null
-  const models = useModels(modelPicker ? pickerProvider : null)
+  const pickPid = pickProvider || curProvider
+  // o seletor mostra os provedores e os modelos DO HOST (1.28.0, §8.6): `host.env` e `models.list`
+  // ao abrir (host celular/antigo: a dedução pela plataforma e as listas de API deste aparelho)
+  const pickEnv = useHostEnv(id, modelPicker)
+  const pickModels = useHostModels(id, modelPicker ? pickPid : null, modelPicker)
+  const pickChoices = providerChoices({
+    providers,
+    env: pickEnv?.env ?? null,
+    current: curProvider || null,
+    host: hostName
+  })
+  const pickPlan = pickerPlan({
+    choices: pickChoices,
+    pid: pickPid,
+    models: pickModels,
+    envNote: pickEnv?.note ?? null
+  })
   // o modelo pelo nome (1.21.0): o do anúncio do host, senão a lista deste aparelho
   const curModelName = useModelLabel(
     curModel,
@@ -1022,11 +1045,12 @@ export default function LiveChatScreen() {
         <ModelPicker
           visible={modelPicker}
           onClose={() => setModelPicker(false)}
-          providers={providers}
-          providerId={pickProvider || curProvider}
-          model={curModel}
-          models={models.pid === (pickProvider || curProvider) ? models.list : null}
-          error={models.pid === (pickProvider || curProvider) ? models.error : null}
+          providers={pickChoices}
+          providerId={pickPid}
+          model={pickPid === curProvider ? curModel : ''}
+          models={pickPlan.models}
+          error={pickPlan.error}
+          host={{ hostName, plan: pickPlan }}
           onProvider={(pid) => setPickProvider(pid)}
           onModel={(m) => {
             setModelPicker(false)

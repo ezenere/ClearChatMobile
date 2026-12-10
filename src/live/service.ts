@@ -133,10 +133,17 @@ export class LiveService {
 
   /** Hook do RemoteController (host/status dos chats ao vivo e o stream deles). */
   readonly hook = {
-    entry: (chatId: string): { hostName: string; online: boolean } | null => {
+    entry: (
+      chatId: string
+    ): { hostName: string; online: boolean; hostId: string; platform: string } | null => {
       const e = this.list.get(chatId)
       if (!e) return null
-      return { hostName: e.host.name, online: e.host.status === 'online' && !e.stale }
+      return {
+        hostName: e.host.name,
+        online: e.host.status === 'online' && !e.stale,
+        hostId: e.host.device_id,
+        platform: e.host.platform
+      }
     },
     onStream: (chatId: string, epoch: number, p: Record<string, unknown>): void =>
       this.onStream(chatId, epoch, p)
@@ -386,7 +393,7 @@ export class LiveService {
       changed: () => {
         if (this.histories.get(chatId) === hist) this.changed()
       },
-      onAssistant: (m) => this.d.remote.onLiveAssistant(chatId, m),
+      onAssistant: (m, fresh) => this.d.remote.onLiveAssistant(chatId, m, fresh),
       onEpoch: () => {
         if (this.histories.get(chatId) !== hist) return
         // o anúncio novo (com o epoch) chega pela lista; pede para garantir

@@ -35,6 +35,26 @@ export interface ConfigPageSpec<C> {
 /** Conteúdo por caminho (`model/params`, `tools/approvals/terminal`…). */
 export type ConfigSpec<C> = Record<string, ConfigPageSpec<C>>
 
+/**
+ * Páginas que NÃO existem num chat que roda em outro dispositivo (protocolo 1.28.0, §8.6 "Ambiente do
+ * host"): a voz do chat (a chamada só roda no host e o ditado é um recurso deste aparelho) e as
+ * prévias da request montadas com as tools/modelos deste aparelho ("Memória e skills — como vão").
+ */
+export const isRemoteHiddenPage = (path: string): boolean =>
+  path === 'voice' || path.startsWith('voice/') || path === 'tools/list/other'
+
+/**
+ * O conteúdo das páginas de um chat remoto: o do chat sem as páginas escondidas, com `overrides` por
+ * cima (título/visibilidade por tipo de aparelho do host). Não altera `spec`.
+ */
+export function remoteSpecOf<C>(spec: ConfigSpec<C>, overrides: ConfigSpec<C> = {}): ConfigSpec<C> {
+  const out: ConfigSpec<C> = {}
+  for (const [path, page] of Object.entries(spec)) if (!isRemoteHiddenPage(path)) out[path] = page
+  for (const [path, page] of Object.entries(overrides))
+    if (!isRemoteHiddenPage(path)) out[path] = { ...out[path], ...page }
+  return out
+}
+
 /** Grupos de aprovação da aba Tools (id da página → itens). */
 export const CONFIG_APPROVAL_GROUPS: { id: string; title: string; items: ApprovalItem[] }[] =
   APPROVAL_ITEM_GROUPS.map((g) => ({

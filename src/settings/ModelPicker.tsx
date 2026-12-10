@@ -10,6 +10,8 @@ import { describeError } from '@/account/errors'
 import { modelLabel } from '@shared/models'
 import { listModels, warmModelNames } from '@/agent/providers'
 import { useModelLabel } from '@/chat/useModelLabel'
+import { providerChoices, remoteNote, pickerPlan, type PickerPlan } from '@/remote/hostEnvUi'
+import { useHostEnv, useHostModels } from '@/remote/hostEnvReact'
 import { useRouter } from 'expo-router'
 import { Chip, type ChipTone } from '@/ui/Help'
 import { Sheet } from '@/ui/Sheet'
@@ -54,7 +56,8 @@ export function ModelPicker({
   onProvider,
   onModel,
   noneLabel,
-  onNone
+  onNone,
+  host
 }: {
   visible: boolean
   onClose: () => void
@@ -68,6 +71,14 @@ export function ModelPicker({
   /** Opção "nenhum"/"usar o padrão" no topo (ex.: título automático desligado). */
   noneLabel?: string
   onNone?: () => void
+  /**
+   * Chat que roda em OUTRO dispositivo (1.28.0): provedores do host (os que ele não usa vão
+   * desabilitados, com o motivo), modelos do host e o ID livre quando não há lista.
+   */
+  host?: {
+    hostName: string
+    plan: PickerPlan
+  }
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -102,11 +113,19 @@ export function ModelPicker({
       >
         {providers.map((p) => {
           const on = p.id === providerId
+          const off = !!host && host.plan.chips.find((c) => c.id === p.id)?.available === false
           return (
             <Pressable
               key={p.id}
-              onPress={() => onProvider(p.id)}
-              style={({ pressed }) => [st.chip, on && st.chipOn, pressed && !on && st.chipPressed]}
+              onPress={() => !off && onProvider(p.id)}
+              disabled={off}
+              accessibilityState={{ disabled: off, selected: on }}
+              style={({ pressed }) => [
+                st.chip,
+                on && st.chipOn,
+                pressed && !on && !off && st.chipPressed,
+                off && st.chipOff
+              ]}
               testID={`provider-${p.name}`}
             >
               <Text style={[st.chipText, on && st.chipTextOn]}>{p.name}</Text>
@@ -114,6 +133,21 @@ export function ModelPicker({
           )
         })}
       </ScrollView>
+      {host ? (
+        <View style={st.hostBox} testID="model-picker-host">
+          <Text style={st.hint}>{remoteNote(host.hostName)}</Text>
+          {host.plan.disabledNotes.map((t) => (
+            <Text key={t} style={[st.hint, { color: colors.warning }]} testID="model-provider-off">
+              {t}
+            </Text>
+          ))}
+          {host.plan.note ? (
+            <Text style={st.hint} testID="model-host-note">
+              {host.plan.note}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       <View style={st.search}>
         <Ionicons name="search" size={18} color={colors.subtle} />
         <TextInput
@@ -127,7 +161,7 @@ export function ModelPicker({
           style={st.searchInput}
         />
       </View>
-      {q.trim() && !shown.some((m) => m.id === q.trim()) ? (
+      {q.trim() && !shown.some((m) => m.id === q.trim()) && (host?.plan.canTypeId ?? true) ? (
         <Pressable
           onPress={() => onModel(q.trim())}
           style={({ pressed }) => [st.modelRow, pressed && st.pressed]}
@@ -138,7 +172,7 @@ export function ModelPicker({
         </Pressable>
       ) : null}
       {error ? <Text style={[st.hint, { color: colors.warning }]}>{error}</Text> : null}
-      {!models && !error && providerId ? (
+      {(host ? host.plan.loading : !models && !error && providerId) ? (
         <ActivityIndicator color={colors.subtle} style={{ marginVertical: 16 }} />
       ) : null}
       {shown.map((m) => (
@@ -187,7 +221,8 @@ export function ModelField({
   noneLabel,
   testID,
   note,
-  noteTone = 'neutral'
+  noteTone = 'neutral',
+  remoteChat
 }: {
   providers: Provider[]
   value: { providerId: string | null; model: string | null } | null
@@ -198,6 +233,11 @@ export function ModelField({
   /** Fato curto sobre o valor (chip: "segue “Novos chats”", "definido nesta persona"). */
   note?: string | null
   noteTone?: ChipTone
+  /**
+   * Chat que roda em OUTRO dispositivo (1.28.0, §8.6 "Ambiente do host"): o id do chat. Os provedores
+   * e os modelos são os do host (`host.env`/`models.list`) — nada de GET /models neste aparelho.
+   */
+  remoteChat?: string
 }) {
   const st = useStyles()
   const { colors } = useTheme()
@@ -214,13 +254,37 @@ export function ModelField({
     if (value?.providerId) setPid(value.providerId)
   }
   const provider = chat.find((p) => p.id === pid) ?? null
-  const models = useModels(open ? provider : null)
+  // chat remoto: a lista vem do host (ou, host celular/antigo, só as de API que este aparelho busca);
+  // sem `remoteChat` nada disso roda (hooks sem efeito) e vale o GET /models de sempre
+  const models = useModels(open && !remoteChat ? provider : null)
+  const envView = useHostEnv(remoteChat ?? null, open)
+  const hostName = envView?.host.name ?? 'o host'
+  const hostCurrent = useHostModels(remoteChat ?? null, value?.providerId ?? null, false)
+  const hostOpen = useHostModels(remoteChat ?? null, open ? pid : null, open)
   const current = value?.providerId ? chat.find((p) => p.id === value.providerId) : null
   const missing = !!value?.providerId && !current
-  const info =
-    models.pid === value?.providerId ? models.list?.find((m) => m.id === value?.model) : null
-  // o nome do modelo no título (1.21.0): a lista em cache do provedor (aquecida sem abrir a folha)
-  useEffect(() => warmModelNames(current), [current])
+  const choices = remoteChat
+    ? providerChoices({
+        providers: chat,
+        env: envView?.env ?? null,
+        current: value?.providerId ?? null,
+        host: hostName
+      })
+    : null
+  const plan = choices
+    ? pickerPlan({ choices, pid, models: hostOpen, envNote: envView?.note ?? null })
+    : null
+  const currentOff = choices?.find((c) => c.id === value?.providerId)
+  const info = remoteChat
+    ? (hostCurrent?.models?.find((m) => m.id === value?.model) ?? null)
+    : models.pid === value?.providerId
+      ? models.list?.find((m) => m.id === value?.model)
+      : null
+  // o nome do modelo no título (1.21.0): a lista em cache do provedor (aquecida sem abrir a folha);
+  // num chat remoto não se busca nada aqui — os nomes chegam com a lista do host
+  useEffect(() => {
+    if (!remoteChat) warmModelNames(current)
+  }, [current, remoteChat])
   const name = useModelLabel(value?.model, info?.name, value?.providerId)
   return (
     <>
@@ -258,6 +322,14 @@ export function ModelField({
                 : `${current!.name}${name !== value?.model ? ` · ${value?.model}` : ''}${info?.contextLength ? ` · ${Math.round(info.contextLength / 1000)}k de contexto` : ''}`}
             </Text>
           ) : null}
+          {currentOff && !currentOff.available ? (
+            <Text
+              style={[st.sub, { color: colors.warning }]}
+              testID={testID ? `${testID}-off` : undefined}
+            >
+              {`Indisponível em ${hostName}: ${currentOff.reason ?? 'o host não consegue usar este provedor agora.'}`}
+            </Text>
+          ) : null}
           {note ? (
             <View style={{ marginTop: 4 }}>
               <Chip label={note} tone={noteTone} testID={testID ? `${testID}-note` : undefined} />
@@ -269,11 +341,11 @@ export function ModelField({
       <ModelPicker
         visible={open}
         onClose={() => setOpen(false)}
-        providers={chat}
+        providers={choices ?? chat}
         providerId={pid}
         model={value?.providerId === pid ? (value?.model ?? '') : ''}
-        models={models.pid === pid ? models.list : null}
-        error={models.pid === pid ? models.error : null}
+        models={plan ? plan.models : models.pid === pid ? models.list : null}
+        error={plan ? plan.error : models.pid === pid ? models.error : null}
         onProvider={setPid}
         onModel={(m) => {
           onChange({ providerId: pid, model: m })
@@ -288,6 +360,7 @@ export function ModelField({
               }
             : undefined
         }
+        host={plan ? { hostName, plan } : undefined}
       />
     </>
   )
@@ -307,6 +380,8 @@ const useStyles = makeStyles((c) => ({
   },
   chipPressed: { backgroundColor: c.active },
   chipOn: { backgroundColor: c.accentSoft },
+  chipOff: { opacity: 0.45 },
+  hostBox: { gap: 4, marginBottom: 4 },
   chipText: { color: c.muted, fontSize: 14, fontWeight: '500' },
   chipTextOn: { color: c.accentStrong },
   // o campo: um grupo de uma linha (tile neutro, modelo 16, provedor 14 subtle, ›)

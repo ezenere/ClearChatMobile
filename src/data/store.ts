@@ -862,6 +862,16 @@ export class LocalStore {
       .map((r) => r.id)
   }
 
+  /** Ids e revisões (`rev` do registro) das mensagens assistant do chat (a atualizada também troca o draft). */
+  assistantRevs(chatId: string): { id: string; rev: number }[] {
+    return this.sql.all<{ id: string; rev: number }>(
+      `SELECT m.id AS id, COALESCE(r.rev, 0) AS rev FROM messages m
+         LEFT JOIN records r ON r.type = 'message' AND r.id = m.id
+        WHERE m.chat_id = ? AND m.role = 'assistant'`,
+      [chatId]
+    )
+  }
+
   /** Uma mensagem decodificada (null = ausente, apagada ou ilegível). */
   message(id: string): StoredMessage | null {
     const p = this.getPlain('message', id)

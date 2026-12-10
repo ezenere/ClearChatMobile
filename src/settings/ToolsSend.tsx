@@ -65,7 +65,8 @@ export function CompactToolsCard({
   sent,
   view,
   wrap,
-  testID = 'tools-compact'
+  testID = 'tools-compact',
+  preview = true
 }: {
   cfg: CompactCfg
   onChange: (on: boolean) => void
@@ -76,17 +77,23 @@ export function CompactToolsCard({
   /** Envolve o interruptor (ex.: a marca "↺ neste chat" de `toolsCompact`). */
   wrap?: (row: ReactNode) => ReactNode
   testID?: string
+  /**
+   * false = chat que roda em outro dispositivo (1.28.0): só o interruptor. "O que vai junto" e o
+   * chip da versão local são prévias da request montadas com as tools e o modelo DESTE aparelho —
+   * a request é a do host.
+   */
+  preview?: boolean
 }) {
   const st = useStyles()
   const { colors } = useTheme()
   const [info, setInfo] = useState(false)
   const on = compactToolsOn(cfg)
-  const native = on && isNativeMode(view?.mode)
-  const local = on && !!view && view.mode !== 'off' && !native
+  const native = preview && on && isNativeMode(view?.mode)
+  const local = preview && on && !!view && view.mode !== 'off' && !native
   const row = (
     <ToggleRow
       title="Enviar tools compactadas"
-      help="Economiza contexto: as tools vão com o nome e a descrição curta, e o modelo busca a definição completa quando precisa. “O que vai junto” mostra exatamente o que vai."
+      help={`Economiza contexto: as tools vão com o nome e a descrição curta, e o modelo busca a definição completa quando precisa.${preview ? ' “O que vai junto” mostra exatamente o que vai.' : ''}`}
       chips={
         local ? (
           <Chip
@@ -106,36 +113,42 @@ export function CompactToolsCard({
     <>
       <Card padded={false} testID={`${testID}-card`}>
         <GroupRow>{wrap ? wrap(row) : row}</GroupRow>
-        <GroupDivider />
-        <Pressable
-          onPress={() => setInfo(true)}
-          style={({ pressed }) => [st.infoRow, pressed && { backgroundColor: colors.hover }]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            native
-              ? 'O que vai junto: a entrada de busca do provedor'
-              : 'O que vai junto: o prompt fixo e a definição da tool_search'
-          }
-          testID={`${testID}-info`}
-        >
-          <View style={st.tile}>
-            <Ionicons name="code-slash-outline" size={18} color={colors.subtle} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={st.infoTitle}>O que vai junto</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-        </Pressable>
+        {preview ? (
+          <>
+            <GroupDivider />
+            <Pressable
+              onPress={() => setInfo(true)}
+              style={({ pressed }) => [st.infoRow, pressed && { backgroundColor: colors.hover }]}
+              accessibilityRole="button"
+              accessibilityLabel={
+                native
+                  ? 'O que vai junto: a entrada de busca do provedor'
+                  : 'O que vai junto: o prompt fixo e a definição da tool_search'
+              }
+              testID={`${testID}-info`}
+            >
+              <View style={st.tile}>
+                <Ionicons name="code-slash-outline" size={18} color={colors.subtle} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={st.infoTitle}>O que vai junto</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+            </Pressable>
+          </>
+        ) : null}
       </Card>
-      <CompactToolsSheet
-        visible={info}
-        onClose={() => setInfo(false)}
-        view={on ? (view ?? null) : null}
-        status={
-          on && view ? 'Agora: todas as ligadas vão completas.' : compactStatusText(cfg, sent)
-        }
-        modeTestID={testID}
-      />
+      {preview ? (
+        <CompactToolsSheet
+          visible={info}
+          onClose={() => setInfo(false)}
+          view={on ? (view ?? null) : null}
+          status={
+            on && view ? 'Agora: todas as ligadas vão completas.' : compactStatusText(cfg, sent)
+          }
+          modeTestID={testID}
+        />
+      ) : null}
     </>
   )
 }
