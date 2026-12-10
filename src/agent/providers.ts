@@ -205,6 +205,56 @@ export function warmModelNames(provider: Provider | null | undefined): void {
   void listModels(provider).catch(() => undefined)
 }
 
+/** Busca da lista para as chamadas laterais: a que está em andamento e a última falha, por provedor. */
+const listWaits = new Map<string, Promise<void>>()
+const listFailedAt = new Map<string, number>()
+/** Depois de uma falha, não busca de novo por este tempo (cada chamada lateral esperaria à toa). */
+const LIST_RETRY_MS = 60_000
+
+/**
+ * Lista do provedor em cache antes de uma chamada lateral (juiz, resumidor, título) — = o
+ * `ensureModelList` do desktop (src/main/providers.ts): o plano de raciocínio
+ * (@shared/sideReasoning) lê o item do /models; sem a lista, o juiz no OpenRouter saía sem
+ * `reasoning` e com max_tokens 300 e um modelo de raciocínio obrigatório respondia vazio. Já em
+ * cache → na hora; senão busca e espera até `timeoutMs` (ou o `signal`), e a busca segue depois do
+ * prazo. Falha → segue sem a lista e não tenta de novo por LIST_RETRY_MS. Nunca lança.
+ */
+export async function ensureModelList(
+  provider: Provider,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (cache.has(provider.id)) return true
+  const kind = providerKind(provider)
+  if (kind !== 'openrouter' && kind !== 'openai' && kind !== 'anthropic') return false
+  const failed = listFailedAt.get(provider.id)
+  if (failed !== undefined && Date.now() - failed < LIST_RETRY_MS) return false
+  if (signal?.aborted) return false
+  let wait = listWaits.get(provider.id)
+  if (!wait) {
+    wait = listModels(provider)
+      .then(
+        () => void listFailedAt.delete(provider.id),
+        () => void listFailedAt.set(provider.id, Date.now())
+      )
+      .finally(() => listWaits.delete(provider.id))
+    listWaits.set(provider.id, wait)
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
+  await Promise.race([
+    wait,
+    new Promise<void>((done) => {
+      timer = setTimeout(done, timeoutMs)
+      onAbort = done
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  ])
+  clearTimeout(timer)
+  if (onAbort) signal?.removeEventListener('abort', onAbort)
+  return cache.has(provider.id)
+}
+
 /** Item do /models em cache (sem rede) — parâmetros aceitos; desconhecido → undefined (= todos). */
 export function cachedModelInfo(providerId: string, model: string): ModelInfo | undefined {
   return cache.get(providerId)?.models.find((m) => m.id === model)

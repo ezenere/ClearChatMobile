@@ -11,17 +11,16 @@ import { kv, account, readDekWithoutPrompt } from '@/account/native'
 import { KV } from '@/account/storage'
 import { fromB64u } from '@/crypto'
 import { pushKey } from './crypto'
+import { DismissedTags } from './dismissed'
 import {
   CHANNELS,
-  decidePush,
-  describeDecision,
   extractFcmData,
-  hostOfflineTarget,
   pendingToClear,
   readPrefs,
   type PushDecision,
   type ShownNotification
 } from './model'
+import { receivePush } from './receive'
 
 export const PUSH_TASK = 'clearchat-push'
 
@@ -32,11 +31,24 @@ const log = (msg: string): void => {
 // ---------------- chat aberto na tela (§22.7: primeiro plano com o chat aberto → não mostra) ----
 
 let openChat: string | null = null
+const openChatListeners = new Set<(chatId: string | null) => void>()
 
 /** A tela da conversa avisa qual chat está aberto (null ao sair). */
 export function setOpenChat(chatId: string | null): void {
+  const changed = openChat !== chatId
   openChat = chatId
   if (chatId) void dismissChat(chatId)
+  // a presença (§24.2, `chats`) acompanha o chat à vista
+  if (changed) for (const fn of openChatListeners) fn(chatId)
+}
+
+/** O chat cuja tela está aberta (independe do app estar em primeiro plano). */
+export const getOpenChat = (): string | null => openChat
+
+/** Avisa quando o chat aberto na tela muda. */
+export function onOpenChatChange(fn: (chatId: string | null) => void): () => void {
+  openChatListeners.add(fn)
+  return () => openChatListeners.delete(fn)
 }
 
 export const isChatOpen = (chatId: string): boolean =>
@@ -124,6 +136,22 @@ export async function clearHostPending(target: {
   }
 }
 
+/** Avisos na bandeja (id, dados e hora em que apareceram) — a limpeza pela presença do host (§22.7). */
+export async function shownNotifications(): Promise<
+  { id: string; data: unknown; date?: number }[]
+> {
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync()
+    return shown.map((n) => ({
+      id: n.request.identifier,
+      data: n.request.content.data,
+      date: n.date
+    }))
+  } catch {
+    return []
+  }
+}
+
 // ---------------- recebimento ----------------
 
 /** K_push sem interação: o cofre aberto (memória) ou a DEK lembrada sem biometria no Keystore. */
@@ -147,6 +175,13 @@ async function keyWithoutPrompt(): Promise<Uint8Array | null> {
   }
 }
 
+/**
+ * Tags apagadas por `dismiss` (§22.7, desde 1.29.0). No kv do app, não em memória: a tarefa roda
+ * também com o app fechado, num JS novo a cada mensagem, e o aviso e o `dismiss` podem cair em
+ * execuções diferentes.
+ */
+const dismissedTags = new DismissedTags(kv)
+
 /** Trata uma mensagem de dados do FCM (a tarefa e a rota de desenvolvimento passam por aqui). */
 export async function handlePushData(payload: unknown): Promise<PushDecision | null> {
   const data = extractFcmData(payload)
@@ -154,25 +189,20 @@ export async function handlePushData(payload: unknown): Promise<PushDecision | n
     log('mensagem sem os campos do ClearChat')
     return null
   }
-  // §22.7 (desde 1.8.0): o host caiu → as pendências dele somem da bandeja (ele não vai mandar
-  // os `dismiss`), mesmo que o aviso de host offline em si não seja mostrado
-  const target = hostOfflineTarget(data)
-  if (target) await clearHostPending(target)
-  const d = await decidePush(data, {
-    userId: kv.get(KV.userId),
-    key: keyWithoutPrompt,
-    prefs: readPrefs(kv),
-    now: Date.now(),
-    chatOpen: isChatOpen
+  return receivePush(data, {
+    context: () => ({
+      userId: kv.get(KV.userId),
+      key: keyWithoutPrompt,
+      prefs: readPrefs(kv),
+      chatOpen: isChatOpen
+    }),
+    now: () => Date.now(),
+    dismissed: dismissedTags,
+    present,
+    dismiss,
+    clearHostPending,
+    log
   })
-  log(describeDecision(d))
-  try {
-    if (d.action === 'show') await present(d.notification)
-    else if (d.action === 'dismiss') await dismiss(d.id)
-  } catch (e) {
-    log(`falha ao exibir: ${e instanceof Error ? e.message : 'erro'}`)
-  }
-  return d
 }
 
 const isResponse = (data: unknown): boolean =>

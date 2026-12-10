@@ -38,11 +38,12 @@ import {
   inheritEnvOf
 } from '@/data/inherit'
 import { historyStore } from '@/agent/historyStore'
-import { listModels as fetchModels } from '@/agent/providers'
+import { ensureModelList, listModels as fetchModels } from '@/agent/providers'
 import {
   setLocationSource,
   setMemorySources,
   setProviderNamesSource,
+  setSideInfoWarmer,
   setSiblingsSource,
   setToolSearchCapsSource
 } from '@/agent/request'
@@ -160,6 +161,9 @@ export interface HostStack {
   toolSearchCaps: ToolSearchCapsStore
 }
 
+/** Espera máxima pela lista de modelos antes de uma chamada lateral (a busca segue depois). */
+const SIDE_LIST_WAIT_MS = 5000
+
 export function createHostStack(d: HostStackDeps): HostStack {
   const providers = (): Provider[] =>
     d.store
@@ -176,6 +180,8 @@ export function createHostStack(d: HostStackDeps): HostStack {
   // telas de tools leem a mesma fonte
   const toolSearchCaps = new ToolSearchCapsStore(flags)
   setToolSearchCapsSource(toolSearchCaps.get)
+  // juiz/resumidor/título: a lista de modelos do provedor antes da 1ª chamada (plano de raciocínio)
+  setSideInfoWarmer((p, signal) => ensureModelList(p, SIDE_LIST_WAIT_MS, signal))
   let host: HostService | null = null
   const ensureBlobs = async (list: string[]): Promise<void> => {
     const keys = d.keys()

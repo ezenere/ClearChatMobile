@@ -2,6 +2,11 @@
 // com uma mensagem de dados do FCM (mostrar / apagar / descartar), os textos genéricos, os canais do
 // Android e as preferências do aparelho (§4.4). A ligação com o expo-notifications fica em
 // ./native.ts; os chats executados no próprio celular usam o mesmo `buildNotification`.
+import {
+  PRESENCE_ID_MAX_CHARS,
+  PRESENCE_MAX_ATTENTION,
+  type DevicePresence
+} from '@shared/presence'
 import type { KeyValueStore } from '@/account/storage'
 import { openPush } from './crypto'
 
@@ -184,13 +189,19 @@ export interface NotificationData {
   hostName?: string
   /** Chat só ao vivo (§22.7): tocar abre o visualizador. */
   live?: true
+  /**
+   * Desde 1.29.0 (§22.7): o `requestId` do payload decifrado, só nos avisos approval/question/retry
+   * — com ele a presença do host (`attention`, §24) apaga da bandeja a pendência já resolvida.
+   * Avisos genéricos (sem a DEK) não têm.
+   */
+  requestId?: string
 }
 
 /** Monta a notificação de um aviso decifrado (push do host ou chat executado aqui). */
 export function buildNotification(
   tag: string,
   p: Pick<PushPayload, 'kind' | 'chatId' | 'chatTitle' | 'text' | 'hostName'> &
-    Partial<Pick<PushPayload, 'hostDeviceId' | 'live'>>,
+    Partial<Pick<PushPayload, 'hostDeviceId' | 'live' | 'requestId'>>,
   prefs: Pick<PushPrefs, 'excerpt'>,
   /** Texto do próprio app (não é conteúdo do chat): sempre mostrado, sem rótulo. */
   appText = false,
@@ -221,7 +232,8 @@ export function buildNotification(
       chatId: p.chatId || undefined,
       ...(p.hostDeviceId || fromDeviceId ? { host: p.hostDeviceId || fromDeviceId } : {}),
       ...(p.hostName ? { hostName: p.hostName } : {}),
-      ...(p.live ? { live: true as const } : {})
+      ...(p.live ? { live: true as const } : {}),
+      ...(CATEGORY_OF[p.kind] === 'pending' && p.requestId ? { requestId: p.requestId } : {})
     }
   }
 }
@@ -272,6 +284,8 @@ export type DropReason =
   | 'payload'
   | 'old'
   | 'chat-open'
+  /** A tag já foi apagada por um `dismiss` (§22.7, desde 1.29.0): o aviso chegou depois dele. */
+  | 'dismissed'
 
 export type PushDecision =
   | { action: 'show'; notification: ShownNotification; decrypted: boolean }
@@ -287,6 +301,12 @@ export interface PushContext {
   now: number
   /** App em primeiro plano com este chat aberto. */
   chatOpen: (chatId: string) => boolean
+  /**
+   * Esta tag já foi apagada por um `dismiss` (memória de `PUSH_DISMISS_MEMORY_S`, ./dismissed.ts)?
+   * `sentAt` = o `sent_at` do aviso (ms, null se ausente). Consultado de novo depois de decifrar: o
+   * `dismiss` pode chegar enquanto o aviso ainda é decifrado (§22.7).
+   */
+  dismissed?: (tag: string, sentAt: number | null) => boolean
 }
 
 const TAG_RE = /^[0-9a-f]{32}$/
@@ -359,6 +379,11 @@ function parseIso(s: string | undefined): number | null {
   return Number.isFinite(t) ? t : null
 }
 
+/** `sent_at` (hora do servidor, §22.3) em ms; null se ausente ou inválido. */
+export function sentAtOf(data: FcmData): number | null {
+  return parseIso(data.sent_at)
+}
+
 function tooOld(ts: number | null, now: number): boolean {
   return ts !== null && now - ts > PUSH_MAX_AGE_MS
 }
@@ -399,6 +424,9 @@ export async function decidePush(data: FcmData, ctx: PushContext): Promise<PushD
   // o dismiss vale sempre (até com as notificações desligadas: apaga o que ficou na bandeja)
   if (kind === 'dismiss') return { action: 'dismiss', id: tag }
   if (kind !== 'host_offline' && !isContentKind(kind)) return drop('unknown-kind')
+  // §22.7 (desde 1.29.0): o FCM não garante a ordem — o `dismiss` pode chegar antes do aviso
+  const gone = (): boolean => ctx.dismissed?.(tag, parseIso(data.sent_at)) === true
+  if (gone()) return drop('dismissed')
   if (!ctx.userId) return drop('signed-out')
   if (!ctx.prefs.enabled) return drop('disabled')
   if (!ctx.prefs[CATEGORY_OF[kind]]) return drop('kind-off')
@@ -426,6 +454,8 @@ export async function decidePush(data: FcmData, ctx: PushContext): Promise<PushD
   } catch {
     key = null
   }
+  // o `dismiss` pode ter chegado enquanto a chave era lida (e enquanto o aviso é decifrado, abaixo)
+  if (gone()) return drop('dismissed')
   if (!key) {
     // DEK indisponível sem interação: texto genérico pelo tipo (sem chat: tocar abre a lista)
     if (tooOld(parseIso(data.sent_at), ctx.now)) return drop('old')
@@ -446,6 +476,7 @@ export async function decidePush(data: FcmData, ctx: PushContext): Promise<PushD
   if (!p) return drop('payload')
   if (tooOld(p.ts, ctx.now)) return drop('old')
   if (ctx.chatOpen(p.chatId)) return drop('chat-open')
+  if (gone()) return drop('dismissed')
   return {
     action: 'show',
     notification: buildNotification(tag, p, ctx.prefs, false, data.from_device_id || undefined),
@@ -488,6 +519,52 @@ export function pendingToClear(
     } else if (target.deviceName && d.hostName && d.hostName === target.deviceName) out.push(n.id)
   }
   return out
+}
+
+// ---------------- pendência resolvida vista pela presença do host (§22.7, desde 1.29.0) ----------------
+
+/**
+ * Aviso mais novo que isto não é apagado pela presença: o host manda o aviso na hora e o `attention`
+ * dele só sai no próximo `presence.update` (juntando em `PRESENCE_DEBOUNCE_MS`) — um `presence` antigo
+ * apagaria um aviso legítimo. Depois da espera o aviso é conferido de novo (ver `retryInMs`).
+ */
+export const PRESENCE_CLEAN_GRACE_MS = 10_000
+
+/**
+ * Avisos de pendência do host a apagar porque o `requestId` deles não está no `attention` da presença
+ * (cobre o `dismiss` perdido ou atrasado). Só vale com o host `online` e a presença recebida. Ficam:
+ * avisos sem `requestId` (genéricos, sem a DEK, ou de antes da 1.29.0), `reply`/`error`, de outro host,
+ * com `requestId` que a presença não consegue carregar (> `PRESENCE_ID_MAX_CHARS`) e, se o `attention`
+ * está no teto (`PRESENCE_MAX_ATTENTION`, pode ter sido cortado), todos. `retryInMs` = daqui a quanto
+ * conferir de novo por causa de avisos novos demais (null = nada a esperar).
+ */
+export function pendingToClearByPresence(
+  shown: { id: string; data: unknown; date?: number }[],
+  host: Pick<DevicePresence, 'device_id' | 'online' | 'attention'>,
+  now: number,
+  graceMs = PRESENCE_CLEAN_GRACE_MS
+): { ids: string[]; retryInMs: number | null } {
+  const none = { ids: [], retryInMs: null }
+  if (!host.online || host.attention.length >= PRESENCE_MAX_ATTENTION) return none
+  const open = new Set(host.attention.map((a) => a.request_id))
+  const ids: string[] = []
+  let retryInMs: number | null = null
+  for (const n of shown) {
+    const d = n.data as Partial<NotificationData> | null
+    if (!d || d.cc !== 'push' || !d.kind || !PENDING_KINDS.has(d.kind)) continue
+    if (d.host !== host.device_id) continue
+    const rid = d.requestId
+    if (typeof rid !== 'string' || !rid || rid.length > PRESENCE_ID_MAX_CHARS || open.has(rid))
+      continue
+    const age = typeof n.date === 'number' && Number.isFinite(n.date) ? now - n.date : Infinity
+    if (age < graceMs) {
+      const wait = graceMs - Math.max(age, 0)
+      retryInMs = retryInMs === null ? wait : Math.min(retryInMs, wait)
+      continue
+    }
+    ids.push(n.id)
+  }
+  return { ids, retryInMs }
 }
 
 /** 32 hex minúsculos aleatórios (tags dos avisos locais). */

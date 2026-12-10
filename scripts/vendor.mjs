@@ -100,6 +100,9 @@ const GROUPS = {
       // 1.7.0: textos dos avisos push (trecho sem Markdown, aprovação/pergunta/retry) — os avisos
       // locais dos chats executados no celular usam os mesmos do host do desktop
       'push.ts',
+      // 1.29.0: presença dos aparelhos (§24) — caps/tetos, normalização e comparação do estado,
+      // `parseDevicePresence`; as regras do host (avisos) vêm junto e o celular só usa o que é dele
+      'presence.ts',
       // 1.10.0: herança ao vivo da persona (config efetiva, edição/voltar a herdar, migração,
       // congelamento, troca de persona, merge por unidade de `overrides`)
       'chatInherit.ts',

@@ -17,6 +17,7 @@ import { startHost } from '@/host/native'
 import { startSettings } from '@/settings/native'
 import { startVoice } from '@/voice/native'
 import { startPush } from '@/push/native'
+import { startPresence } from '@/presence/native'
 import { ToastProvider } from '@/ui/Toast'
 import { useTheme } from '@/ui/theme'
 
@@ -56,6 +57,8 @@ export default function RootLayout() {
     startVoice()
     // antes da conta: o aviso de "turno interrompido" precisa ver os turnos antes de pararem
     startPush()
+    // antes da conta: a cap `presence` (§24) entra no `hello` da primeira conexão
+    startPresence()
     void startAccount()
       .catch(() => undefined)
       .finally(() => void SplashScreen.hideAsync().catch(() => undefined))

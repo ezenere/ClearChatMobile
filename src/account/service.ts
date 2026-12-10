@@ -180,6 +180,7 @@ export class AccountService {
   helloActiveWindows: () => { chat_id: string; epoch: number }[] = () => []
   /** Capacidades opcionais do `hello` (§10.3, desde 1.8.0: `live_chats`). */
   helloCaps: () => string[] = () => []
+  private extraHelloCaps = new Set<() => string[]>()
   /**
    * Antes de fechar o WebSocket ao ir para o segundo plano (host no celular: para o turno, envia o
    * que falta e fecha as janelas). Teto de `BACKGROUND_HOOK_MS`.
@@ -203,13 +204,14 @@ export class AccountService {
       url: () => this.baseUrl().replace(/^http/, 'ws') + '/ws',
       hello: async () => {
         await this.http.ensureFresh()
+        const caps = this.allHelloCaps()
         return {
           access_token: this.tokens?.access_token ?? '',
           cursor: this.helloCursor(),
           state_cursor: 0,
           active_windows: this.helloActiveWindows(),
           subscriptions: this.helloSubscriptions(),
-          ...(this.helloCaps().length ? { caps: this.helloCaps() } : {})
+          ...(caps.length ? { caps } : {})
         }
       },
       onWelcome: (w) => this.onWelcome(w),
@@ -242,6 +244,20 @@ export class AccountService {
   addRealtimeListener(l: RealtimeListener): () => void {
     this.rtListeners.add(l)
     return () => this.rtListeners.delete(l)
+  }
+
+  /**
+   * Soma capacidades ao `hello` (§10.3) sem mexer em `helloCaps` (a dos chats ao vivo): a presença
+   * (desde 1.29.0, `presence`) entra por aqui. Devolve quem as retira.
+   */
+  addHelloCaps(fn: () => string[]): () => void {
+    this.extraHelloCaps.add(fn)
+    return () => this.extraHelloCaps.delete(fn)
+  }
+
+  private allHelloCaps(): string[] {
+    const all = [...this.helloCaps(), ...[...this.extraHelloCaps].flatMap((f) => f())]
+    return [...new Set(all)]
   }
 
   /** Usuário da conta (null sem login). */

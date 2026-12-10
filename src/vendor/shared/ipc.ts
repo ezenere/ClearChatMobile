@@ -16,6 +16,7 @@ import type {
 import type { VoiceCatalogRequest, VoiceCatalogView } from './voiceCatalog'
 import type { GpuEngineId, GpuSelfTestResult, GpuStatus } from './gpuVoice'
 import type {
+  AttentionNoticeView,
   ChatHostInfo,
   CloudSkill,
   DivergenceDetails,
@@ -275,6 +276,7 @@ export const IPC = {
     hostDirs: 'sync:hostDirs',
     hostSetRoot: 'sync:hostSetRoot',
     liveChats: 'sync:liveChats',
+    attention: 'sync:attention',
     liveOpen: 'sync:liveOpen',
     liveAttach: 'sync:liveAttach',
     liveStats: 'sync:liveStats',
@@ -1660,6 +1662,8 @@ export interface ClearApi {
     hostSetRoot(chatId: string, path: string): Promise<HostRootResult>
     /** Chats só ao vivo de OUTROS dispositivos (§23.4 — só memória). */
     liveChats(): Promise<LiveChatView[]>
+    /** Presença (§24.5): avisos das pendências de outros aparelhos (a lista inteira). */
+    attention(): Promise<AttentionNoticeView[]>
     /** Abre um chat ao vivo de outro dispositivo (histórico vindo do host, §23.5). */
     liveOpen(chatId: string): Promise<Chat>
     /** Envia um anexo ao HOST de um chat ao vivo (attach.put, §23.7) → referência do store dele. */
