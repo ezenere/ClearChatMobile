@@ -56,8 +56,7 @@ export function buildAutoTitleRequest(input: {
     thinkingTokens: s.thinkingTokens,
     defaultThinkingTokens: SIDE_THINKING.title,
     chatConfig: input.chatConfig,
-    sessionId: input.sessionId,
-    sessionType: 'title'
+    sessionId: input.sessionId
   })
 }
 
