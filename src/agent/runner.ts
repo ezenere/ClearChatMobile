@@ -1875,6 +1875,7 @@ export class Runner {
             provider: sa.providerId ? this.d.provider(sa.providerId) : null,
             chatConfig: chat.config,
             maxTokens: effectiveJudgeMaxTokens(sa, this.approvalSettings().smart),
+            sessionId: session.id,
             ctx: {
               tool: name,
               args,
@@ -2825,7 +2826,15 @@ export class Runner {
     if (!autoTitleEnabled(this.autoTitleSettings())) return
     setTimeout(() => {
       runAutoTitle(
-        { chatId, text, attachments, expectTitle, messageId, trigger: 'auto' },
+        {
+          chatId,
+          sessionId: this.repo.chat(chatId)?.mainSessionId || undefined,
+          text,
+          attachments,
+          expectTitle,
+          messageId,
+          trigger: 'auto'
+        },
         this.autoTitleDeps()
       ).catch((e) => this.log(`título automático: ${errMsg(e)}`))
     }, 0)
@@ -2850,6 +2859,7 @@ export class Runner {
       const out = await runAutoTitle(
         {
           chatId,
+          sessionId: chat.mainSessionId || undefined,
           text: first.meta.kind === 'inter-chat' ? splitInterChatText(raw).body : raw,
           attachments: [
             ...messageAttachments(first.message).map((a) => a.name),
