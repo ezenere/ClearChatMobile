@@ -476,7 +476,13 @@ export default function LiveChatScreen() {
     () => hostStack.providers().filter((p) => providerKind(p) !== 'elevenlabs'),
     []
   )
-  const cfg = (loaded?.chat.config ?? {}) as { providerId?: unknown; model?: unknown }
+  const cfg = (loaded?.chat.config ?? {}) as {
+    providerId?: unknown
+    model?: unknown
+    mcpEnvironment?: unknown
+  }
+  // ambiente MCP (§25.4): ninguém conversa nele — sem composer, modelo nem configurações do chat
+  const environment = !!cfg.mcpEnvironment
   const curProvider = typeof cfg.providerId === 'string' ? cfg.providerId : ''
   const curModel = typeof cfg.model === 'string' ? cfg.model : ''
   const pickPid = pickProvider || curProvider
@@ -853,34 +859,42 @@ export default function LiveChatScreen() {
                     : `${loaded.broken} itens do histórico não vieram do host e não aparecem.`}
                 </Text>
               ) : null}
-              {/* o composer vai de ponta a ponta e desce até a borda da tela */}
-              <View style={active && (question || retry) ? st.hidden : st.edge}>
-                <RemoteComposer
-                  busy={active && busy}
-                  statusText={active ? statusText : 'Reconectando…'}
-                  hostName={hostName}
-                  queue={active ? queue : []}
-                  skills={liveView?.skills ?? []}
-                  placeholder={
-                    view?.session.depth ? 'Mensagem ao subagente…' : `Mensagem para ${hostName}…`
-                  }
-                  disabled={!active ? `${hostName} não está conectado — reconectando…` : null}
-                  onSend={send}
-                  onStop={() => run(() => remote.stop(id, sid))}
-                  onQueueForce={(qid) => run(() => remote.queueForce(id, sid, qid))}
-                  onQueueRemove={(qid) => run(() => remote.queueRemove(id, sid, qid))}
-                  attach={attach}
-                  hostUnavailable={!active}
-                  voiceConfig={loaded?.chat.config as Record<string, unknown> | undefined}
-                  openFile={hostFilesOn ? openFileSel : null}
-                  onClearOpenFile={() => openFileStore.clear(id)}
-                  files={hostFilesOn ? hostFiles : null}
-                  subagent={view?.session.depth ? sessionLabel(view.session) : null}
-                />
-              </View>
+              {environment ? null : (
+                <>
+                  {/* o composer vai de ponta a ponta e desce até a borda da tela */}
+                  <View style={active && (question || retry) ? st.hidden : st.edge}>
+                    <RemoteComposer
+                      busy={active && busy}
+                      statusText={active ? statusText : 'Reconectando…'}
+                      hostName={hostName}
+                      queue={active ? queue : []}
+                      skills={liveView?.skills ?? []}
+                      placeholder={
+                        view?.session.depth
+                          ? 'Mensagem ao subagente…'
+                          : `Mensagem para ${hostName}…`
+                      }
+                      disabled={!active ? `${hostName} não está conectado — reconectando…` : null}
+                      onSend={send}
+                      onStop={() => run(() => remote.stop(id, sid))}
+                      onQueueForce={(qid) => run(() => remote.queueForce(id, sid, qid))}
+                      onQueueRemove={(qid) => run(() => remote.queueRemove(id, sid, qid))}
+                      attach={attach}
+                      hostUnavailable={!active}
+                      voiceConfig={loaded?.chat.config as Record<string, unknown> | undefined}
+                      openFile={hostFilesOn ? openFileSel : null}
+                      onClearOpenFile={() => openFileStore.clear(id)}
+                      files={hostFilesOn ? hostFiles : null}
+                      subagent={view?.session.depth ? sessionLabel(view.session) : null}
+                    />
+                  </View>
+                </>
+              )}
             </View>
             {/* sem o composer embaixo (questionário/retry): 8 px + o recuo inferior */}
-            {active && (question || retry) ? <BottomInset extra={spacing.sm} /> : null}
+            {environment || (active && (question || retry)) ? (
+              <BottomInset extra={spacing.sm} />
+            ) : null}
           </KeyboardAvoidingView>
         </View>
         <MessageActionsSheet
@@ -913,31 +927,35 @@ export default function LiveChatScreen() {
             }}
             testID="chat-action-rename"
           />
-          <SheetItem
-            icon="hardware-chip-outline"
-            label="Trocar o modelo"
-            detail={
-              curModel ? [curModelName, curProviderName].filter(Boolean).join(' · ') : undefined
-            }
-            disabled={!active || busy}
-            onPress={() => {
-              setMenu(false)
-              setPickProvider(curProvider)
-              setModelPicker(true)
-            }}
-            testID="chat-action-model"
-          />
-          <SheetItem
-            icon="options-outline"
-            label="Configurações do chat…"
-            detail={`Persona, modelo, prompt, tools e memória — as mudanças vão para ${hostName}.`}
-            disabled={!active || !loaded}
-            onPress={() => {
-              setMenu(false)
-              router.push({ pathname: '/chat-config/[id]', params: { id, live: '1' } })
-            }}
-            testID="chat-action-config"
-          />
+          {environment ? null : (
+            <SheetItem
+              icon="hardware-chip-outline"
+              label="Trocar o modelo"
+              detail={
+                curModel ? [curModelName, curProviderName].filter(Boolean).join(' · ') : undefined
+              }
+              disabled={!active || busy}
+              onPress={() => {
+                setMenu(false)
+                setPickProvider(curProvider)
+                setModelPicker(true)
+              }}
+              testID="chat-action-model"
+            />
+          )}
+          {environment ? null : (
+            <SheetItem
+              icon="options-outline"
+              label="Configurações do chat…"
+              detail={`Persona, modelo, prompt, tools e memória — as mudanças vão para ${hostName}.`}
+              disabled={!active || !loaded}
+              onPress={() => {
+                setMenu(false)
+                router.push({ pathname: '/chat-config/[id]', params: { id, live: '1' } })
+              }}
+              testID="chat-action-config"
+            />
+          )}
           {entry?.info.hostCwd ? (
             <SheetItem
               icon="folder-open-outline"
@@ -962,37 +980,43 @@ export default function LiveChatScreen() {
               testID="chat-action-processes"
             />
           ) : null}
-          <SheetItem
-            icon="layers-outline"
-            label="Compactar conversa"
-            detail="Resume o histórico no host para liberar contexto."
-            disabled={!active}
-            onPress={() => {
-              setMenu(false)
-              void run(() => remote.compact(id, sid), 'Compactação pedida ao host')
-            }}
-            testID="chat-action-compact"
-          />
-          <SheetItem
-            icon="bookmarks-outline"
-            label="Extrair memórias agora"
-            disabled={!active}
-            onPress={() => {
-              setMenu(false)
-              void run(() => remote.extractMemory(id, sid), 'Extração iniciada no host')
-            }}
-            testID="chat-action-memory"
-          />
-          <SheetItem
-            icon="stop-circle-outline"
-            label="Parar subagentes"
-            disabled={!busySubs.length || !active}
-            onPress={() => {
-              setMenu(false)
-              setConfirmStopSubs(true)
-            }}
-            testID="chat-action-stop-subagents"
-          />
+          {environment ? null : (
+            <SheetItem
+              icon="layers-outline"
+              label="Compactar conversa"
+              detail="Resume o histórico no host para liberar contexto."
+              disabled={!active}
+              onPress={() => {
+                setMenu(false)
+                void run(() => remote.compact(id, sid), 'Compactação pedida ao host')
+              }}
+              testID="chat-action-compact"
+            />
+          )}
+          {environment ? null : (
+            <SheetItem
+              icon="bookmarks-outline"
+              label="Extrair memórias agora"
+              disabled={!active}
+              onPress={() => {
+                setMenu(false)
+                void run(() => remote.extractMemory(id, sid), 'Extração iniciada no host')
+              }}
+              testID="chat-action-memory"
+            />
+          )}
+          {environment ? null : (
+            <SheetItem
+              icon="stop-circle-outline"
+              label="Parar subagentes"
+              disabled={!busySubs.length || !active}
+              onPress={() => {
+                setMenu(false)
+                setConfirmStopSubs(true)
+              }}
+              testID="chat-action-stop-subagents"
+            />
+          )}
         </Sheet>
         <Sheet
           visible={processes}
