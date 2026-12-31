@@ -353,8 +353,10 @@ export interface ChatConfig {
 }
 
 export interface McpEnvironment {
-  /** Para que serve (escrito pelo usuário): o assistente e o juiz do Smart-Approve leem. */
+  /** Para o juiz do Smart-Approve decidir (escrito pelo usuário, sem limite): o assistente NÃO lê. */
   purpose: string
+  /** Uma linha sobre o ambiente: é o que o assistente vê ao listar (1.32.0). */
+  description?: string
   /** Pausado: o assistente não o alcança. */
   paused?: boolean
 }
@@ -1029,6 +1031,13 @@ export interface ApprovalScript {
   /** Ambiente MCP: `content` vai inteiro ao juiz e `sha` (do arquivo) é reconferido antes de rodar. */
   full?: boolean
   sha?: string
+  /** O próprio comando grava o arquivo antes de executá-lo: `content` é o que ele grava. */
+  created?: boolean
+  /**
+   * Ambiente MCP: outras versões que podem rodar no lugar desta (hash) — o mesmo nome noutra pasta por
+   * onde o comando passa, ou o que já existe onde o comando grava.
+   */
+  others?: string[]
   /** Ambiente MCP: é um programa compilado (não há texto a mostrar) — tamanho e quando foi gerado. */
   exe?: { bytes: number; at: number }
 }
